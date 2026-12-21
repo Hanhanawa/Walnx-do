@@ -1,0 +1,195 @@
+name: Build Walnx do APKs
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'baselineprofile/**'
+      - '.editorconfig'
+      - 'gradle/**'
+      - 'gradlew'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/gradle/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+env:
+  APP_PROFILE_RULE: '^[HSP]*Lcom/hanhanawa/walnxdo/'
+
+jobs:
+  check:
+    name: Check formatting, lint and profiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check application rules in the saved profiles
+        shell: bash
+        run: |
+          for profile in app/src/main/generated/baselineProfiles/{baseline-prof,startup-prof}.txt; do
+            grep -Eq "$APP_PROFILE_RULE" "$profile" || {
+              echo "::error file=$profile::Missing Walnx do profile rules"
+              exit 1
+            }
+          done
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+
+      - name: Run Spotless, lint and the profile generator build
+        run: |
+          chmod +x gradlew
+          ./gradlew spotlessCheck :app:lintDebug :baselineprofile:assembleNonMinifiedRelease
+
+  build:
+    needs: check
+    name: ${{ matrix.abi.name }} / ${{ matrix.build_type }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi:
+          - { name: armv7, android: armeabi-v7a }
+          - { name: armv8, android: arm64-v8a }
+          - { name: x86, android: x86 }
+        build_type: [debug, release]
+    env:
+      ABI: ${{ matrix.abi.android }}
+      BUILD_TYPE: ${{ matrix.build_type }}
+      APK_NAME: WalnxDo-${{ matrix.abi.name }}-${{ matrix.build_type }}
+      CAN_SIGN: ${{ matrix.build_type == 'release' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+
+      - name: Prepare signing key and assemble single-ABI APK
+        id: assemble
+        env:
+          KEYSTORE: ${{ env.CAN_SIGN == 'true' && secrets.KEYSTORE || '' }}
+          KEY_ALIAS: ${{ env.CAN_SIGN == 'true' && secrets.KEY_ALIAS || '' }}
+          KEYSTORE_PASSWORD: ${{ env.CAN_SIGN == 'true' && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_PASSWORD: ${{ env.CAN_SIGN == 'true' && secrets.KEY_PASSWORD || '' }}
+        run: |
+          signed=false
+          if [[ "$CAN_SIGN" == true && -n "$KEYSTORE" && -n "$KEY_ALIAS" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
+            KEYSTORE_FILE=$(mktemp "$RUNNER_TEMP/walnxdo-XXXXXXXX.jks")
+            trap 'rm -f "$KEYSTORE_FILE"' EXIT
+            printf '%s' "$KEYSTORE" | base64 --decode > "$KEYSTORE_FILE"
+            export KEYSTORE_FILE
+            signed=true
+          else
+            unset KEYSTORE_FILE KEY_ALIAS KEYSTORE_PASSWORD KEY_PASSWORD
+            if [[ "$CAN_SIGN" == true ]]; then
+              echo "::notice::Signing secrets incomplete; uploading unsigned release."
+            fi
+          fi
+          unset KEYSTORE
+
+          chmod +x gradlew
+          ./gradlew --build-cache --no-configuration-cache -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" \
+            -PwalnxVersionCode="$((GITHUB_RUN_NUMBER + 1))" -PwalnxAbi="$ABI" ":app:assemble${BUILD_TYPE^}"
+
+          dir="app/build/outputs/apk/$BUILD_TYPE"
+          filename=$(jq -er '.elements | select(length == 1) | .[0].outputFile' "$dir/output-metadata.json")
+          suffix=""
+          if [[ "$BUILD_TYPE" == release ]]; then
+            if [[ "$signed" != true ]]; then suffix="-unsigned"; fi
+            test -s app/build/outputs/mapping/release/mapping.txt
+          fi
+          [[ "$filename" == WalnxDo_*-"$ABI"-"$BUILD_TYPE$suffix.apk" && "$filename" != */* ]]
+          test -s "$dir/$filename"
+          echo "apk=$dir/$filename" >> "$GITHUB_OUTPUT"
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      - name: Verify merged and packaged release profiles
+        if: matrix.build_type == 'release'
+        env:
+          APK: ${{ steps.assemble.outputs.apk }}
+        run: |
+          grep -Eq "$APP_PROFILE_RULE" app/build/intermediates/merged_art_profile/release/mergeReleaseArtProfile/baseline-prof.txt
+          grep -Eq "$APP_PROFILE_RULE" app/build/intermediates/merged_startup_profile/release/mergeReleaseStartupProfile/startup-prof.txt
+          for profile in assets/dexopt/baseline.prof assets/dexopt/baseline.profm; do
+            bytes=$(unzip -p "$APK" "$profile" | wc -c)
+            test "$bytes" -gt 0
+          done
+
+      - name: Verify and stage APK
+        id: stage
+        env:
+          APK: ${{ steps.assemble.outputs.apk }}
+          SIGNED: ${{ steps.assemble.outputs.signed }}
+        run: |
+          apk="$APK"
+          filename=${apk##*/}
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -c 4 "$apk"
+          entries=$(unzip -Z1 "$apk")
+          abis=$(awk -F/ '$1 == "lib" && /\.so$/ {print $2}' <<< "$entries" | sort -u)
+          if [[ "$abis" != "$ABI" ]]; then
+            echo "Expected only $ABI, found: $abis" >&2
+            exit 1
+          fi
+          if [[ "$BUILD_TYPE" == release ]] && grep -E '^(META-INF/[^/]+\.version|DebugProbesKt\.bin|kotlin-tooling-metadata\.json)$' <<< "$entries"; then
+            echo "Unexpected release metadata" >&2
+            exit 1
+          fi
+          if [[ "$BUILD_TYPE" == debug || "$SIGNED" == true ]]; then
+            "$tools/apksigner" verify "$apk"
+          elif "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo "Unexpected signature on unsigned release" >&2
+            exit 1
+          else
+            echo "Unsigned release: sign before installing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          mkdir -p dist
+          cp "$apk" "dist/$filename"
+          echo "path=dist/$filename" >> "$GITHUB_OUTPUT"
+          echo "APK: \`$filename\` ($ABI, $(du -h "$apk" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release mapping
+        if: matrix.build_type == 'release'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.APK_NAME }}-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ steps.stage.outputs.path }}
+          if-no-files-found: error

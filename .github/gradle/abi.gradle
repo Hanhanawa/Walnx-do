@@ -1,0 +1,5 @@
+// Compatibility for callers using --init-script. The app now owns validation,
+// ndk.abiFilters and APK naming so -PwalnxAbi also works on its own.
+if (!gradle.startParameter.projectProperties['walnxAbi']) {
+    throw new GradleException('Missing -PwalnxAbi')
+}

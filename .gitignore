@@ -1,0 +1,18 @@
+# Local signing inputs and generated signing intermediates
+sign.properties
+sign.*.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+**/build/
+/.gradle/
+/.kotlin/
+/local.properties
+/dist/
+
+# Local verification, editor state and retired feature backups
+/artifacts/
+/.ai/
+/.doubao-edit-probe
+/backup/
