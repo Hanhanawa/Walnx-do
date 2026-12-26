@@ -17,6 +17,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.data.appLanguageTag
+import com.hanhanawa.walnxdo.data.withAppLanguage
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -66,6 +68,10 @@ internal class UpdateDownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base.withAppLanguage(base.appLanguageTag()))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

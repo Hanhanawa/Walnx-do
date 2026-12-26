@@ -99,7 +99,13 @@ android {
 
     androidResources {
         generateLocaleConfig = true
-        localeFilters += "zh-rCN"
+        localeFilters += listOf("zh-rCN", "en", "zh-rTW")
+    }
+
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 
     packaging {

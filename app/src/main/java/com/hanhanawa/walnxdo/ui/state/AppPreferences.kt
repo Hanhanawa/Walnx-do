@@ -9,6 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hanhanawa.walnxdo.data.SystemLanguage
+import com.hanhanawa.walnxdo.data.appLanguageTag
+import com.hanhanawa.walnxdo.data.applyAppLanguage
+import com.hanhanawa.walnxdo.data.startupPreferences
 
 // Store stable keys, never translated labels.
 object PrefValues {
@@ -44,8 +48,18 @@ object AppPreferences {
     private lateinit var startupPreferences: SharedPreferences
 
     fun initialize(context: Context) {
-        startupPreferences = context.getSharedPreferences("walnxdo_startup", Context.MODE_PRIVATE)
+        startupPreferences = context.startupPreferences
         onboardingCompleted = startupPreferences.getBoolean(OnboardingCompletedKey, false)
+    }
+
+    fun refreshLanguage(context: Context) {
+        languageTag = context.appLanguageTag()
+    }
+
+    fun changeLanguage(context: Context, tag: String) {
+        if (languageTag == tag) return
+        context.applyAppLanguage(tag)
+        languageTag = tag
     }
 
     fun markOnboardingCompleted() {
@@ -113,6 +127,8 @@ object AppPreferences {
     // Display and touch
     var timeDisplay by mutableStateOf("time")
     var immersiveTime by mutableStateOf(false)
+    var languageTag by mutableStateOf(SystemLanguage)
+        private set
     var animationSpeed by mutableFloatStateOf(1f)
     val uiScaleRange = 0.75f..1.35f
     const val UiScaleSteps = 11 // 0.05 increments, excluding the endpoints.

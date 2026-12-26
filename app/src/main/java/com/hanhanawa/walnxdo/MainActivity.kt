@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
@@ -33,6 +34,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.LocalReduceMotion
 import com.hanhanawa.walnxdo.data.reactions.loadReactionImages
+import com.hanhanawa.walnxdo.data.withAppLanguage
 import com.hanhanawa.walnxdo.ui.component.LocalReactionImages
 import com.hanhanawa.walnxdo.ui.component.LocalTimeOptions
 import com.hanhanawa.walnxdo.ui.component.StartupHost
@@ -71,6 +73,11 @@ internal class AppMotionScale : MotionDurationScale {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        AppPreferences.refreshLanguage(this)
+    }
+
     // Block the physical Back key without intercepting predictive back.
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         (keyCode == KeyEvent.KEYCODE_BACK && AppPreferences.blockBackKey) || super.onKeyDown(keyCode, event)
@@ -98,6 +105,8 @@ class MainActivity : ComponentActivity() {
             }
             val startup = viewModel { StartupViewModel(application.cacheDir) }
             val baseConfiguration = LocalConfiguration.current
+            val languageTag = AppPreferences.languageTag
+            val appContext = remember(languageTag) { withAppLanguage(languageTag) }
             val baseDensity = LocalDensity.current
             val scale = AppPreferences.appliedUiScale
             val appliedDensity = remember(baseDensity, scale) {
@@ -105,8 +114,9 @@ class MainActivity : ComponentActivity() {
             }
             val windowSize = LocalWindowInfo.current.containerSize
             val shape = AppPreferences.screenShape
-            val appliedConfiguration = remember(baseConfiguration, appliedDensity, windowSize, shape) {
+            val appliedConfiguration = remember(baseConfiguration, appContext, appliedDensity, windowSize, shape) {
                 Configuration(baseConfiguration).apply {
+                    setLocales(appContext.resources.configuration.locales)
                     // Wear M3 reads screen dimensions from Configuration, not LocalDensity.
                     screenWidthDp = (windowSize.width / appliedDensity.density).roundToInt()
                     screenHeightDp = (windowSize.height / appliedDensity.density).roundToInt()
@@ -144,6 +154,7 @@ class MainActivity : ComponentActivity() {
             WalnxDoTheme(settings = themeSettings) {
                 CompositionLocalProvider(
                     LocalReactionImages provides startup.reactionImages,
+                    LocalContext provides appContext,
                     LocalConfiguration provides appliedConfiguration,
                     LocalDensity provides appliedDensity,
                     LocalReduceMotion provides reduceMotion,

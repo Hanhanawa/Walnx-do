@@ -33,6 +33,7 @@
         </provider>
         <activity
             android:name=".MainActivity"
+            android:configChanges="locale|layoutDirection"
             android:taskAffinity="${applicationId}.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.WalnxDo.Starting">

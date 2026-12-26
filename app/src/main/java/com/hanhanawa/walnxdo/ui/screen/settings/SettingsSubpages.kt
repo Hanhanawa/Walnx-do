@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -44,6 +46,7 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.data.SystemLanguage
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import com.hanhanawa.walnxdo.ui.component.ActionButton
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
@@ -66,7 +69,28 @@ import com.hanhanawa.walnxdo.ui.state.PrefValues
 fun GeneralSettingsScreen(
     onBack: (() -> Unit)? = null,
 ) = SubNavigation { page, open, back ->
+    val languages = listOf(
+        SystemLanguage to stringResource(R.string.follow_system),
+        "en" to stringResource(R.string.language_english),
+        "zh_CN" to stringResource(R.string.language_simplified_chinese),
+        "zh_TW" to stringResource(R.string.language_traditional_chinese),
+    )
     val categoryNames = LocalForumStore.categories.map { it.name }
+    if (page == "language") {
+        val context = LocalContext.current
+        ChoicePage(
+            title = stringResource(R.string.app_language),
+            choices = languages,
+            selected = AppPreferences.languageTag,
+            onBack = back,
+            icon = { Icons.Rounded.Translate },
+        ) {
+            back()
+            AppPreferences.changeLanguage(context, it)
+        }
+        return@SubNavigation
+    }
+
     if (page == "defaultCategory") {
         ChoicePage(
             title = stringResource(R.string.settings_default_category),
@@ -83,6 +107,13 @@ fun GeneralSettingsScreen(
         pageTitle = stringResource(R.string.settings_basic),
         onBack = onBack,
     ) { spec ->
+        item(key = "language") {
+            SettingsJumpPageWidget(
+                spec, stringResource(R.string.app_language), onClick = { open("language") },
+                icon = Icons.Rounded.Translate,
+                description = languages.first { it.first == AppPreferences.languageTag }.second,
+            )
+        }
         item {
             SettingsJumpPageWidget(
                 spec = spec,
