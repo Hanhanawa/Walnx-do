@@ -25,6 +25,7 @@ syntaxmp = "0.3.0"
 jsoup = "1.24.1"
 androidsvg = "1.4"
 okhttp = "5.5.1"
+retrofit = "3.0.0"
 materialColorUtilities = "6.1.0"
 
 [libraries]
@@ -53,6 +54,8 @@ syntaxmp-tokenizer = { module = "com.gallatinapps.syntaxmp:syntaxmp-tokenizer", 
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+retrofit-core = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
+retrofit-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "retrofit" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialColorUtilities" }
 
 [plugins]

@@ -19,7 +19,7 @@ application. The application code is rooted at `app/src/main/java/com/hanhanawa/
 Use `com.hanhanawa.walnxdo.R` for application resources.
 
 * `MainActivity.kt` provides the launcher activity, startup state, display overrides and app theme.
-* `data/` contains browsers, reaction image loader, app language and updates.
+* `data/` contains the forum client, browsers, reaction image loader, app language and updates.
 * `model/` contains forum and document models, composer defaults and topic lookups.
 * `ui/component/` contains reusable Compose components, including the Markdown renderer and
   settings widgets.
@@ -60,6 +60,10 @@ app account from a page loaded in the browser.
 `StartupHost` in `ui/component/LoadingScreen.kt` lays out the welcome page or Home before fading
 out the entire loading screen. Skip this transition for reduced motion and when restoring an
 initialized page.
+
+Keep the read-only Retrofit client and response models in `data/forum/`. The client is not
+connected to startup or the UI. Keep its credentials separate from the browser session.
+A verification challenge is not a sign-out.
 
 `LoginSite` defines which pages the login browser may open.
 `LoginBrowser` owns the WebView and `LoginWebPage` displays it. Keep this flow separate from

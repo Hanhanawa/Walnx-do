@@ -198,6 +198,8 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
 
     implementation(libs.okhttp)
+    implementation(libs.retrofit.core)
+    implementation(libs.retrofit.serialization)
     implementation(libs.kotlinx.serialization.json)
 
     // Markdown

@@ -100,6 +100,7 @@ Walnx do 是为 [Linux.do](https://linux.do/) 社区打造的 Wear OS 客户端�
 ## 开发
 
 - [架构与界面规范](AGENTS.md#repository-package-layout)：模块分工、界面组件与导航约定。
+- [论坛只读接入](docs/NETWORK_INTEGRATION.md)：会话核验、访问验证、话题和楼层分页。
 - [贡献指南](CONTRIBUTING.md)：构建、模拟器验证、签名和 CI。
 - [AI 协作说明](AGENTS.md)：修改边界与交付检查。
 
@@ -112,7 +113,7 @@ Walnx-do/
 │       ├── generated/baselineProfiles/ # Release 使用的启动与运行时配置
 │       ├── java/com/hanhanawa/walnxdo/
 │       │   ├── MainActivity.kt
-│       │   ├── data/                  # 网页、表情、应用语言与更新
+│       │   ├── data/                  # 论坛接口、网页、表情、应用语言与更新
 │       │   ├── model/                 # 论坛与文档模型、发帖模板和话题查询
 │       │   └── ui/
 │       │       ├── component/         # 可复用 Wear Compose 组件
@@ -124,7 +125,7 @@ Walnx-do/
 │       │       └── theme/             # Wear M3 主题与动态取色
 │       └── res/                       # 字符串、图标与主题资源
 ├── baselineprofile/                   # Wear OS 性能配置采集器
-├── docs/                              # 应用图标
+├── docs/                              # 应用图标与论坛接入说明
 ├── .github/workflows/                 # GitHub Actions 构建矩阵
 ├── build.gradle.kts
 ├── gradle/libs.versions.toml
@@ -139,6 +140,7 @@ Walnx-do/
 - **Markdown/HTML**：commonmark + jsoup + 原生 Compose 渲染、代码高亮、SVG 渲染
 - **图片**：帖子正文支持本地、内联和 SVG 图片，不下载远程图片。表情回应单独读取站点配置与原图，离线时使用内置图片或系统表情。
 - **主题**：Material Color Utilities 动态取色
+- **论坛网络层**：Retrofit + OkHttp，已定义只读接口，尚未启用请求
 - **序列化**：kotlinx.serialization
 - **签名**：lsplugin.apksign 1.5（签名材料位于工作区外）
 

@@ -97,6 +97,7 @@ private val openSourceLibraries = listOf(
             ),
         ),
     ),
+    apacheLibrary("Retrofit"),
 )
 
 @Composable
