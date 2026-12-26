@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Walnx do"
-include(":app")
+include(":app", ":baselineprofile")

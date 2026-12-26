@@ -5,10 +5,17 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.lsplugin.apksign)
     alias(libs.plugins.cnwearoverlay) apply false
+}
+
+baselineProfile {
+    mergeIntoMain = true
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
 }
 
 val walnxAbi = providers.gradleProperty("walnxAbi").orNull
@@ -122,6 +129,16 @@ val wearOverlayRuntime = tasks.register<ExtractRuntimeJars>("extractWearOverlayR
 }
 
 androidComponents {
+    // Connected tests install and remove the target. Keep them off the user's application ID.
+    finalizeDsl { app ->
+        listOf("nonMinifiedRelease", "benchmarkRelease").forEach { name ->
+            app.buildTypes.named(name) {
+                applicationIdSuffix = ".profile"
+                signingConfig = app.signingConfigs.getByName("debug")
+            }
+        }
+    }
+
     onVariants { variant ->
         variant.instrumentation.transformClassesWith(
             CnWearOverlayClassVisitorFactory::class.java,
@@ -156,6 +173,8 @@ androidComponents {
 }
 
 dependencies {
+    baselineProfile(project(":baselineprofile"))
+    implementation(libs.androidx.profileinstaller)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
