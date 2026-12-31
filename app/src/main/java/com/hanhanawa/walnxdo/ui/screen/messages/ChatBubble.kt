@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.screen.messages
 
+import android.icu.text.UnicodeSet
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -12,9 +13,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,13 +42,14 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,19 +61,60 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.model.ChatMessage
+import com.hanhanawa.walnxdo.model.DocumentFormat
+import com.hanhanawa.walnxdo.model.documentBody
+import com.hanhanawa.walnxdo.model.emojiGlyph
+import com.hanhanawa.walnxdo.model.emojiGlyphs
+import com.hanhanawa.walnxdo.model.imageLabel
+import com.hanhanawa.walnxdo.ui.component.LocalReactionImages
+import com.hanhanawa.walnxdo.ui.component.PostCardDefaults
+import com.hanhanawa.walnxdo.ui.component.ReactionEmoji
+import com.hanhanawa.walnxdo.ui.component.markdown.DocumentImageSelections
+import com.hanhanawa.walnxdo.ui.component.markdown.isDocumentEmoji
+import com.hanhanawa.walnxdo.ui.component.markdown.rememberDocumentImage
+import com.hanhanawa.walnxdo.ui.component.WearHtmlContent
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
 import com.hanhanawa.walnxdo.ui.component.ReactionChip
-import com.hanhanawa.walnxdo.ui.component.ReactionPillDefaults
 import com.hanhanawa.walnxdo.ui.component.UserAvatar
 import com.hanhanawa.walnxdo.ui.component.postMetadataStyle
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import org.jsoup.nodes.Element
+
+private val emojiSet by lazy {
+    UnicodeSet().apply {
+        add(' '.code)
+        emojiGlyphs.forEach { add(it) }
+    }.freeze()
+}
+
+private class BubbleEmoji(val id: String, val glyph: String?, val image: Element? = null)
+
+private fun ChatMessage.standaloneEmoji(): List<BubbleEmoji> {
+    if (recalled || attachmentLabel != null || attachmentImages.isNotEmpty() || quotedContent.isNotBlank() || quotedSender.isNotBlank()) return emptyList()
+    val glyphs = text.trim()
+    val unicode = if (glyphs.isNotEmpty() && emojiSet.span(glyphs, UnicodeSet.SpanCondition.CONTAINED) == glyphs.length) {
+        listOf(BubbleEmoji(glyphs, glyphs))
+    } else emptyList()
+    if (plainText || cooked == null) return unicode
+    if (unicode.isEmpty() && "<img" !in cooked) return emptyList()
+    val body = documentBody(cooked)
+    val paragraph = body.children().singleOrNull()?.takeIf { it.normalName() == "p" && body.ownText().isBlank() } ?: body
+    val images = paragraph.children()
+    if (images.any { !it.isDocumentEmoji() }) return emptyList()
+    if (images.isEmpty() || paragraph.ownText().isNotBlank()) return unicode
+    return images.map { image ->
+        val label = image.imageLabel().ifBlank { return emptyList() }
+        val id = label.removeSurrounding(":")
+        BubbleEmoji(id, emojiGlyph(id) ?: label.takeIf { emojiSet.containsAll(it) }, image)
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,12 +132,15 @@ internal fun ChatBubble(
 ) {
     val scheme = MaterialTheme.colorScheme
     val mine = message.fromMe
-    val avatarSlot = isGroupChat && !mine && AppPreferences.showAvatars
+    val interactions = remember { MutableInteractionSource() }
+    val emoji = remember(message) { message.standaloneEmoji() }
+    val standalone = emoji.isNotEmpty()
+    val avatarSlot = isGroupChat && !mine
     val senderName = when {
         mine -> stringResource(R.string.msg_me)
         sender == null -> null
         else -> LocalForumStore.profileOverrides[sender]?.displayName?.takeIf { it.isNotBlank() }
-            ?: LocalForumStore.users.firstOrNull { it.username == sender }?.displayName ?: sender
+            ?: LocalForumStore.user(sender)?.displayName ?: sender
     }
     val reduced = LocalReduceMotion.current
     val scale by animateFloatAsState(
@@ -145,7 +195,6 @@ internal fun ChatBubble(
     )
     val (container, foreground) = when {
         message.recalled -> scheme.surfaceContainerLow to scheme.onSurfaceVariant
-        message.failed -> scheme.errorContainer to scheme.onErrorContainer
         mine -> scheme.primaryContainer to scheme.onPrimaryContainer
         else -> scheme.surfaceContainer to scheme.onSurface
     }
@@ -161,6 +210,8 @@ internal fun ChatBubble(
                 }
             }
             .combinedClickable(
+                interactionSource = interactions,
+                indication = null,
                 role = if (selectionMode) Role.Checkbox else Role.Button,
                 onClickLabel = stringResource(if (selectionMode) R.string.msg_select_message else R.string.msg_message_actions),
                 onLongClickLabel = stringResource(R.string.msg_long_click_message),
@@ -182,42 +233,33 @@ internal fun ChatBubble(
                 }
                 .clip(shape)
                 .background(container)
+                .indication(interactions, LocalIndication.current)
                 .border(1.5.dp, outline, shape)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (standalone) 8.dp else 12.dp, vertical = if (standalone) 5.dp else 8.dp),
         ) bubble@{
-            val compactFailure = message.failed && LocalConfiguration.current.isScreenRound
-            BubbleContent(message, foreground, compactFailure)
+            BubbleContent(message, foreground, emoji)
             if (message.recalled) return@bubble
             if (message.reactions.isNotEmpty()) {
+                val spacing = Arrangement.spacedBy(PostCardDefaults.spacing)
                 FlowRow(
                     modifier = if (selectionMode) Modifier.clearAndSetSemantics {} else Modifier,
-                    horizontalArrangement = Arrangement.spacedBy(ReactionPillDefaults.RowHorizontalSpacing),
-                    verticalArrangement = Arrangement.spacedBy(ReactionPillDefaults.RowVerticalSpacing),
+                    horizontalArrangement = spacing,
+                    verticalArrangement = spacing,
                 ) {
                     message.reactions.forEach { group ->
-                        if (group.users.isEmpty()) return@forEach
+                        if (group.count == 0) return@forEach
                         ReactionChip(
-                            emoji = group.emoji,
-                            count = group.count,
-                            mine = group.containsUser(LocalForumStore.currentUsername),
-                            visualHeight = ReactionPillDefaults.ChatVisualHeight,
-                            touchHeight = ReactionPillDefaults.TouchHeight,
-                            horizontalPadding = ReactionPillDefaults.ChatHorizontalPadding,
-                            containerColor = if (mine) scheme.surfaceContainerLow else null,
-                            borderColor = if (mine) scheme.primary.copy(alpha = 0.55f) else null,
+                            group = group,
+                            outgoing = mine,
                             onClick = if (selectionMode) onClick else ({ onReactionClick(group.emoji) }),
-                            onLongClick = if (selectionMode) onLongClick else ({ onReactionLongClick(group.emoji) }),
+                            onLongClick = when {
+                                selectionMode -> onLongClick
+                                group.users.isEmpty() -> null
+                                else -> ({ onReactionLongClick(group.emoji) })
+                            },
                         )
                     }
                 }
-            }
-            if (message.failed) {
-                Text(
-                    text = stringResource(if (compactFailure) R.string.msg_send_failed_hint else R.string.msg_resend_hint),
-                    modifier = Modifier.padding(top = 3.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = foreground,
-                )
             }
         }
         if (mine) marker()
@@ -226,14 +268,14 @@ internal fun ChatBubble(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColumnScope.BubbleContent(message: ChatMessage, foreground: Color, compactFailure: Boolean) {
+private fun ColumnScope.BubbleContent(message: ChatMessage, foreground: Color, emoji: List<BubbleEmoji>) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val mine = message.fromMe
     val hasQuote = !message.recalled && (message.quotedContent.isNotBlank() || message.quotedSender.isNotBlank())
     if (hasQuote) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            modifier = Modifier.padding(bottom = 6.dp)
                 .background(scheme.surfaceContainerLow, RoundedCornerShape(8.dp))
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.spacedBy(1.5.dp),
@@ -256,7 +298,20 @@ private fun ColumnScope.BubbleContent(message: ChatMessage, foreground: Color, c
             }
         }
     }
-    if (!message.recalled && message.attachmentLabel != null) {
+    if (!message.recalled) message.attachmentImages.forEach { url ->
+        val image = remember(url, message.attachmentLabel) {
+            Element("img").attr("src", url).attr("alt", message.attachmentLabel.orEmpty())
+        }
+        rememberDocumentImage(
+            element = image,
+            baseUrl = "https://linux.do/",
+            selections = remember(image) { DocumentImageSelections() },
+            availableWidth = 128.dp,
+            dark = scheme.background.luminance() < 0.5f,
+            loadPostImages = true,
+        ).Content(Modifier.heightIn(max = 128.dp).padding(bottom = 3.dp), altColor = foreground)
+    }
+    if (!message.recalled && message.attachmentImages.isEmpty() && message.attachmentLabel != null) {
         Row(
             modifier = Modifier.padding(bottom = 3.dp)
                 .background(scheme.surfaceContainerHigh, MaterialTheme.shapes.small)
@@ -279,17 +334,30 @@ private fun ColumnScope.BubbleContent(message: ChatMessage, foreground: Color, c
     }
 
     val stamp = buildString {
-        append(message.time)
+        append(message.clock)
         if (message.edited) append(stringResource(R.string.msg_edited_suffix))
-        if (message.failed && !compactFailure) append(stringResource(R.string.msg_failed_suffix))
     }
     val body = when {
         !message.recalled -> message.text
         mine -> stringResource(R.string.msg_persist_recalled_me)
         else -> stringResource(R.string.msg_persist_recalled_other)
     }
+    val cooked = message.cooked?.takeUnless { message.recalled || message.plainText }
     val inlineTime = !hasQuote && body.length in 1..4 && '\n' !in body && '\r' !in body
     val bodyStyle = typography.bodyMedium
+    val messageBody: @Composable () -> Unit = {
+        if (cooked != null) {
+            WearHtmlContent(
+                cooked,
+                compact = true,
+                insetByCard = true,
+                format = DocumentFormat.HTML,
+                loadPostImages = true,
+                bodyStyle = bodyStyle.copy(color = foreground),
+            )
+        }
+        if (cooked == null && body.isNotBlank()) Text(body, style = bodyStyle, color = foreground)
+    }
     val metadata: @Composable (Modifier) -> Unit = { modifier ->
         if (message.pinned || stamp.isNotBlank()) {
             Row(
@@ -308,24 +376,46 @@ private fun ColumnScope.BubbleContent(message: ChatMessage, foreground: Color, c
                 AutoMarqueeText(
                     text = stamp,
                     style = typography.postMetadataStyle,
-                    color = if (mine || message.failed) foreground else scheme.onSurfaceVariant,
+                    color = if (mine) foreground else scheme.onSurfaceVariant,
                 )
             }
         }
     }
-    if (inlineTime) {
-        // Wrap the timestamp below short messages when space is tight.
+    if (inlineTime || emoji.isNotEmpty()) {
         FlowRow(
             modifier = Modifier.widthIn(min = 36.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(if (emoji.isEmpty()) 8.dp else 4.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.Bottom,
         ) {
-            Text(body, style = bodyStyle, color = foreground)
+            if (emoji.isEmpty()) messageBody()
+            for (part in emoji) {
+                if (LocalReactionImages.current[part.id] != null) {
+                    ReactionEmoji(part.id, size = 28.dp)
+                    continue
+                }
+                if (part.image != null && (part.glyph == null || part.image.attr("src").startsWith("data:", true))) {
+                    val image = rememberDocumentImage(
+                        element = part.image,
+                        baseUrl = "https://linux.do",
+                        selections = remember(part.image) { DocumentImageSelections() },
+                        availableWidth = 28.dp,
+                        inlineIcon = true,
+                        dark = scheme.background.luminance() < 0.5f,
+                        loadPostImages = true,
+                    )
+                    if (image.available) {
+                        image.Content(Modifier.size(28.dp))
+                        continue
+                    }
+                }
+                val style = if (part.glyph == null) bodyStyle else bodyStyle.copy(fontSize = 26.sp, lineHeight = 30.sp)
+                Text(part.glyph ?: part.image?.imageLabel().orEmpty(), style = style, color = foreground)
+            }
             metadata(Modifier.padding(bottom = 1.dp))
         }
         return
     }
-    if (body.isNotBlank()) Text(body, style = bodyStyle, color = foreground)
+    messageBody()
     metadata(Modifier.align(Alignment.End).padding(top = 2.dp))
 }

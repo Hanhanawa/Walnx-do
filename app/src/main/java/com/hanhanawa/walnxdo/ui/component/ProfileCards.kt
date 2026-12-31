@@ -1,5 +1,30 @@
 package com.hanhanawa.walnxdo.ui.component
 
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,18 +44,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.model.ProfileBadge
 
 @Composable
 internal fun TransformingLazyColumnItemScope.UserFeedChip(
@@ -55,7 +78,7 @@ internal fun TransformingLazyColumnItemScope.UserFeedChip(
         AutoMarqueeText(
             text = description,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
+            style = ChipText.subtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -75,6 +98,8 @@ fun TransformingLazyColumnItemScope.ProfileAccountCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = ButtonDefaults.shape
+    val showUserId = userId.isNotBlank()
+    val avatarSize = if (showUserId) 32.dp else 40.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -99,7 +124,7 @@ fun TransformingLazyColumnItemScope.ProfileAccountCard(
             ) {
                 WearAvatar(
                     name = avatarText,
-                    size = 36.dp,
+                    size = avatarSize,
                     paletteKey = paletteKey,
                     imageKey = imageKey,
                 )
@@ -109,14 +134,16 @@ fun TransformingLazyColumnItemScope.ProfileAccountCard(
                 ) {
                     AutoMarqueeText(
                         text = username,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary,
+                        style = ChipText.title,
+                        color = scheme.onSurface,
                     )
-                    AutoMarqueeText(
-                        text = userId,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                    )
+                    if (showUserId) {
+                        AutoMarqueeText(
+                            text = userId,
+                            style = ChipText.subtitle,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -143,42 +170,43 @@ fun TransformingLazyColumnItemScope.ProfileMenuCard(
         icon = icon,
     )
 }
-@Composable
-fun TransformingLazyColumnItemScope.ProfileBadgeCard(
-    transformationSpec: TransformationSpec,
-    title: String,
-    description: String,
-    icon: ImageVector = Icons.Rounded.MilitaryTech,
-) {
-    val scheme = MaterialTheme.colorScheme
-    InfoCard(
-        transformationSpec = transformationSpec,
-        modifier = Modifier.minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(28.dp),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Badge(
-                    text = title,
-                    containerColor = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
+internal fun ProfileBadge.badgeIcon(): ImageVector {
+    val symbol = icon?.removePrefix("fa-")?.removePrefix("far-")?.removePrefix("fas-")
+    return when (symbol) {
+        "user", "user-check" -> Icons.Rounded.Person
+        "users", "user-group" -> Icons.Rounded.Groups
+        "user-plus" -> Icons.Rounded.PersonAdd
+        "user-pen", "id-card" -> Icons.Rounded.Badge
+        "book", "book-open", "book-open-reader" -> Icons.AutoMirrored.Rounded.MenuBook
+        "file-lines", "file-signature" -> Icons.AutoMirrored.Rounded.Article
+        "pen", "pen-to-square", "pencil" -> Icons.Rounded.Edit
+        "heart", "thumbs-up" -> Icons.Rounded.Favorite
+        "link" -> Icons.Rounded.Link
+        "share", "share-nodes" -> Icons.Rounded.Share
+        "reply" -> Icons.AutoMirrored.Rounded.Reply
+        "quote-right", "quote-left" -> Icons.Rounded.FormatQuote
+        "comment", "comments" -> Icons.Rounded.Forum
+        "flag" -> Icons.Rounded.Flag
+        "at" -> Icons.Rounded.AlternateEmail
+        "face-smile", "smile" -> Icons.Rounded.EmojiEmotions
+        "cube" -> Icons.Rounded.ViewInAr
+        "envelope" -> Icons.Rounded.Email
+        "cake-candles", "birthday-cake" -> Icons.Rounded.Cake
+        "star" -> Icons.Rounded.Star
+        "rocket" -> Icons.Rounded.RocketLaunch
+        "lightbulb" -> Icons.Rounded.Lightbulb
+        "check", "square-check", "circle-check" -> Icons.Rounded.CheckCircle
+        "trophy", "crown" -> Icons.Rounded.EmojiEvents
+        "certificate" -> Icons.Rounded.Verified
+        else -> when (slug) {
+            "first-like", "welcome" -> Icons.Rounded.Favorite
+            "reader" -> Icons.AutoMirrored.Rounded.MenuBook
+            "first-quote" -> Icons.Rounded.FormatQuote
+            "first-mention" -> Icons.Rounded.AlternateEmail
+            "first-link" -> Icons.Rounded.Link
+            "first-share" -> Icons.Rounded.Share
+            "anniversary" -> Icons.Rounded.Cake
+            else -> Icons.Rounded.MilitaryTech
         }
     }
 }

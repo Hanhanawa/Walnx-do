@@ -1,36 +1,34 @@
 package com.hanhanawa.walnxdo.ui.screen.profile
 
+import com.hanhanawa.walnxdo.ui.component.showLoadFailure
+import com.hanhanawa.walnxdo.ui.component.badgeIcon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.unit.dp
 import com.hanhanawa.walnxdo.ui.component.UserFeedChip
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import androidx.compose.ui.res.stringResource
 import androidx.wear.compose.foundation.lazy.items
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.LocalProfileData
 import com.hanhanawa.walnxdo.ui.component.EmptyState
-import com.hanhanawa.walnxdo.ui.component.LoadFailurePage
-import com.hanhanawa.walnxdo.ui.component.ProfileBadgeCard
+import com.hanhanawa.walnxdo.ui.component.Chip
+import com.hanhanawa.walnxdo.ui.component.ScreenListDefaults
 import com.hanhanawa.walnxdo.ui.component.ScreenList
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
 
 @Composable
-fun UserListScreen(
+internal fun UserListScreen(
     username: String,
+    request: ForumRequest,
     kind: String,
     onOpenUser: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
 ) {
-    val user = LocalForumStore.users.firstOrNull { it.username.equals(username, true) }
-    if (user == null) {
-        LoadFailurePage(
-            reasonRes = R.string.failure_user_not_found,
-            onBack = onBack,
-        )
-        return
-    }
+    if (request.showLoadFailure(onBack)) return
+    val isSelf = LocalForumStore.currentUsername.equals(username, ignoreCase = true)
     val title = stringResource(
         when (kind) {
             "followers" -> R.string.profile_list_followers
@@ -38,24 +36,41 @@ fun UserListScreen(
             else -> R.string.profile_badges_title
         },
     )
-    ScreenList(pageTitle = "$title · @${user.username}", onBack = onBack, itemSpacing = 8.dp) { spec ->
+    ScreenList(
+        pageTitle = "$title · @$username",
+        onBack = onBack,
+        itemSpacing = if (kind == "badges") ScreenListDefaults.ItemSpacing else 8.dp,
+        isLoading = request.pageLoading(),
+        isRefreshing = request.refreshing,
+    ) { spec ->
         if (kind != "followers" && kind != "following") {
-            val badges = LocalProfileData.badges[user.username].orEmpty()
-            if (badges.isEmpty()) {
+            val badges = LocalForumStore.badges[username].orEmpty()
+            if (badges.isEmpty() && request.settled) {
                 item { EmptyState(spec, Icons.Rounded.MilitaryTech, stringResource(R.string.profile_empty_item, title)) }
             }
-            items(badges, key = { "badge-${it.first}" }) { (name, description) ->
-                ProfileBadgeCard(spec, name, description)
+            items(badges, key = { "badge-${it.id}" }) { badge ->
+                Chip(
+                    transformationSpec = spec,
+                    label = badge.name,
+                    icon = badge.badgeIcon(),
+                    secondaryLabel = badge.description.takeIf { it.isNotBlank() },
+                )
             }
             return@ScreenList
         }
-        val users = LocalForumStore.users.filter { candidate ->
-            if (kind == "following") {
-                return@filter user.isCurrentUser && LocalForumStore.followingUsers[candidate.username] == true
-            }
-            candidate.isCurrentUser && LocalForumStore.followingUsers[user.username] == true
+        val remote = LocalForumStore.relations[username to kind].orEmpty()
+        val names = remote.toMutableSet()
+        val following = LocalForumStore.followingUsers
+        if (kind == "following" && isSelf) {
+            following.forEach { (name, enabled) -> if (enabled) names.add(name) else names.remove(name) }
         }
-        if (users.isEmpty()) {
+        val current = LocalForumStore.currentUsername
+        if (kind == "followers" && current != null && !isSelf) {
+            if (following[username] == true) names.add(current)
+            if (following[username] == false) names.remove(current)
+        }
+        val users = names.mapNotNull(LocalForumStore::user)
+        if (users.isEmpty() && request.settled) {
             item { EmptyState(spec, Icons.Rounded.People, stringResource(R.string.profile_empty_item, title)) }
         }
         items(users, key = { "$kind-${it.username}" }) { item ->
@@ -74,12 +89,14 @@ fun UserListScreen(
 @Composable
 internal fun UtilityPageScreen(
     kind: String,
+    request: ForumRequest?,
+    members: (String) -> ForumRequest,
     onEditPending: (String) -> Unit,
     onBack: (() -> Unit)? = null,
 ) {
     when (kind) {
-        "groups" -> GroupsScreen(onBack = onBack)
-        "pending" -> PendingReviewScreen(onEditPending, onBack)
-        "trust" -> TrustRequirementsScreen(onBack = onBack)
+        "groups" -> GroupsScreen(request, members, onBack)
+        "pending" -> PendingReviewScreen(request, onEditPending, onBack)
+        "trust" -> key(LocalForumStore.currentUser?.id) { TrustRequirementsScreen(request, onBack) }
     }
 }
