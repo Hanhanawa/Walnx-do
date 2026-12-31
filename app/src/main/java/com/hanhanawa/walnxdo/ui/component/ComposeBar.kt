@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
@@ -104,6 +105,7 @@ data class ComposeCircleAction(
     val icon: ImageVector,
     val label: String,
     val style: ComposeCircleActionStyle = ComposeCircleActionStyle.Tonal,
+    val enabled: Boolean = true,
     val onClick: () -> Unit,
 )
 
@@ -186,10 +188,10 @@ private fun FloatingActionButton(action: ComposeCircleAction, buttonSize: Dp, ic
     }
     when (action.style) {
         ComposeCircleActionStyle.Tonal -> FilledTonalIconButton(
-            onClick = click, modifier = buttonModifier, shapes = shape, content = content,
+            onClick = click, enabled = action.enabled, modifier = buttonModifier, shapes = shape, content = content,
         )
         ComposeCircleActionStyle.Primary -> FilledIconButton(
-            onClick = click, modifier = buttonModifier, shapes = shape,
+            onClick = click, enabled = action.enabled, modifier = buttonModifier, shapes = shape,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -197,7 +199,7 @@ private fun FloatingActionButton(action: ComposeCircleAction, buttonSize: Dp, ic
             content = content,
         )
         ComposeCircleActionStyle.Default -> FilledIconButton(
-            onClick = click, modifier = buttonModifier, shapes = shape, content = content,
+            onClick = click, enabled = action.enabled, modifier = buttonModifier, shapes = shape, content = content,
         )
     }
 }
@@ -322,6 +324,13 @@ internal fun editorHeight(preferred: Dp): Dp {
 internal var TextFieldState.draftText: String
     get() = text.toString()
     set(value) = setTextAndPlaceCursorAtEnd(value)
+
+internal fun TextFieldState.appendMarkdownBlock(snippet: String) = edit {
+    if (length > 0 && originalText.last() != '\n') append('\n')
+    append(snippet)
+    if (!snippet.endsWith('\n')) append('\n')
+    placeCursorAtEnd()
+}
 
 fun TransformingLazyColumnScope.composeEditorPanel(
     transformationSpec: TransformationSpec,

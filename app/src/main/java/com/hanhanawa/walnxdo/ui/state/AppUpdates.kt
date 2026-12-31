@@ -13,6 +13,7 @@ import com.hanhanawa.walnxdo.data.update.AppUpdate
 import com.hanhanawa.walnxdo.data.update.AppUpdateRepository
 import com.hanhanawa.walnxdo.data.update.UpdateChannel
 import com.hanhanawa.walnxdo.data.update.UpdateCheck
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -41,8 +42,10 @@ internal class AppUpdates(context: Context) : ViewModel() {
         refresh()
     }
 
-    fun refresh() {
-        if (automatic) checkNow()
+    private fun refresh() {
+        if (!automatic) return
+        check(UpdateChannel.Stable, automaticCheck = true)
+        if (betaEnabled) check(UpdateChannel.Beta, automaticCheck = true)
     }
 
     fun automaticPrompt(): AppUpdate? {
@@ -61,11 +64,18 @@ internal class AppUpdates(context: Context) : ViewModel() {
         if (betaEnabled) check(UpdateChannel.Beta)
     }
 
-    private fun check(channel: UpdateChannel) {
+    private fun check(channel: UpdateChannel, automaticCheck: Boolean = false) {
         if (jobs[channel]?.isActive == true) return
+        val lastCheck = "last_check_${channel.name}_$installed"
+        val elapsed = System.currentTimeMillis() - preferences.getLong(lastCheck, 0)
+        if (automaticCheck && elapsed in 0 until 6.hours.inWholeMilliseconds) return
         jobs[channel] = viewModelScope.launch {
             results[channel] = UpdateCheck.Checking
-            results[channel] = AppUpdateRepository.check(channel, installed)
+            val result = AppUpdateRepository.check(channel, installed)
+            results[channel] = result
+            if (result is AppUpdate || result == UpdateCheck.Current || result == UpdateCheck.Unavailable) {
+                preferences.edit { putLong(lastCheck, System.currentTimeMillis()) }
+            }
         }
     }
 

@@ -57,6 +57,7 @@ fun TransformingLazyColumnItemScope.ModuleSwipeActions(
     primary: IconAction,
     modifier: Modifier = Modifier,
     secondary: IconAction? = null,
+    revealOnLongPress: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val state = rememberRevealState()
@@ -125,14 +126,14 @@ fun TransformingLazyColumnItemScope.ModuleSwipeActions(
             with(transformationSpec) { applyContainerTransformation(scrollProgress) }
             compositingStrategy = CompositingStrategy.ModulateAlpha
             clip = false
-        }.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding).pointerInput(state) {
+        }.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding).pointerInput(state, revealOnLongPress) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val covered = state.currentValue == RevealValue.Covered
-                val swipe = if (covered) {
+                val swipe = if (covered && revealOnLongPress) {
                     withTimeoutOrNull(400L) { awaitRevealSwipe(down, true) }
                 } else {
-                    awaitRevealSwipe(down, false)
+                    awaitRevealSwipe(down, covered)
                 }
                 if (swipe == false) return@awaitEachGesture
                 if (swipe == null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
