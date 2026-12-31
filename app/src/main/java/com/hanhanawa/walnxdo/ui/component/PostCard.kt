@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.component
 
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -18,25 +19,16 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,18 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -64,7 +51,6 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
@@ -73,91 +59,123 @@ import com.hanhanawa.walnxdo.model.PostAttachment
 import com.hanhanawa.walnxdo.model.PostOnebox
 import com.hanhanawa.walnxdo.model.PostRelatedLink
 import com.hanhanawa.walnxdo.model.TopicPost
+import com.hanhanawa.walnxdo.ui.component.markdown.LocalDocumentBlockExpansion
 import com.hanhanawa.walnxdo.ui.navigation.LocalWebLinks
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
 
 @Composable
 internal fun Modifier.animatePostExpansion(enabled: Boolean = true): Modifier =
     if (enabled && !LocalReduceMotion.current) animateContentSize(tween(180)) else this
 
 @Composable
-private fun CollapsibleMarkdown(
-    markdown: String,
+private fun PostBody(
+    post: TopicPost,
     onOpenMermaid: ((String) -> Unit)?,
-    startExpanded: Boolean,
     headingAnchor: HeadingAnchor?,
     itemKey: String,
+    onOpenForumLink: (PostRelatedLink) -> Boolean,
 ) {
-    val collapseEnabled = AppPreferences.collapseLongPosts
     val resize = LocalPostResize.current
     DisposableEffect(resize, itemKey) {
         onDispose { resize?.release(itemKey) }
     }
-    var expanded by rememberSaveable(markdown.hashCode(), startExpanded) { mutableStateOf(startExpanded) }
-    val overflowState = remember(markdown) { mutableStateOf(false) }
-    val lineHeight = markdownBodyStyle(compact = false, insetByCard = true).lineHeight
-    val collapsedHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
-        lineHeight.toDp() * AppPreferences.longPostLines
-    }
-    val collapsedHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { collapsedHeight.roundToPx() }
+    var expanded by rememberSaveable(post.content.hashCode(), post.format) { mutableStateOf(false) }
+    val overflowState = remember(post.content, post.format) { mutableStateOf(false) }
+    var previewHeight by remember(post.content, post.format) { mutableIntStateOf(0) }
     val overflowing = overflowState.value
     LaunchedEffect(headingAnchor, overflowing) {
         if (headingAnchor != null && overflowing) expanded = true
     }
-    val animate = collapseEnabled && overflowing && headingAnchor == null && !LocalReduceMotion.current
-    var keepBody by remember(markdown, animate) { mutableStateOf(false) }
-    val collapsed = collapseEnabled && !expanded && headingAnchor == null
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val animate = overflowing && headingAnchor == null && !LocalReduceMotion.current
+    var keepBody by remember(post.content, post.format, animate) { mutableStateOf(false) }
+    val collapsed = !expanded && headingAnchor == null
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PostCardDefaults.spacing)) {
         val sizeModifier = if (animate) {
             Modifier.animateContentSize(tween(180)) { _, end ->
-                if (end.height <= collapsedHeightPx) {
-                    keepBody = false
-                    resize?.release(itemKey)
-                }
+                if (keepBody && end.height <= previewHeight) keepBody = false
+                resize?.release(itemKey)
             }
         } else Modifier.clipToBounds()
-        WearHtmlContent(
-            markdown = markdown,
-            itemKey = itemKey,
-            insetByCard = true,
-            headingAnchor = headingAnchor,
-            onOpenMermaid = onOpenMermaid,
-            // Keep the old content visible until the collapse ends.
-            previewHeightPx = collapsedHeightPx.takeIf { collapsed && !keepBody },
-            modifier = Modifier.fillMaxWidth().then(sizeModifier).layout { measurable, constraints ->
+        // Keep the animation on the same layout when the preview becomes a full document.
+        Box(
+            Modifier.fillMaxWidth().then(sizeModifier).layout { measurable, constraints ->
                 val body = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-                val overflows = collapseEnabled && body.height > collapsedHeightPx
-                overflowState.value = overflows
-                val height = if (collapsed && overflows) collapsedHeightPx else body.height
+                val height = if (keepBody) minOf(body.height, previewHeight) else body.height
                 layout(body.width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
                     body.placeRelative(0, 0)
                 }
             },
-        )
-        if (collapseEnabled && (overflowing || expanded)) {
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(ButtonDefaults.shape)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(
-                            if (expanded) R.string.post_collapse_content else R.string.post_expand_content,
-                        ),
-                    ) {
-                        if (expanded) resize?.start(itemKey, animate) else resize?.release(itemKey)
-                        keepBody = expanded && animate
-                        expanded = !expanded
-                    },
-                contentAlignment = Alignment.Center,
+        ) {
+            val onBlockExpansion: (Boolean) -> Unit = { opening ->
+                if (opening) expanded = true else resize?.start(itemKey, animate)
+            }
+            CompositionLocalProvider(
+                LocalDocumentBlockExpansion provides onBlockExpansion,
+                LocalPostPolls provides post.polls,
             ) {
-                Text(
-                    text = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                WearHtmlContent(
+                    markdown = post.content,
+                    format = post.format,
+                    loadPostImages = post.cooked != null,
+                    itemKey = itemKey,
+                    insetByCard = true,
+                    headingAnchor = headingAnchor,
+                    onOpenMermaid = onOpenMermaid,
+                    previewLines = 5,
+                    expanded = !collapsed || keepBody,
+                    onPreviewMeasured = { height, overflow ->
+                        previewHeight = height
+                        overflowState.value = overflow
+                    },
                 )
+            }
+        }
+        if (post.oneboxes.isNotEmpty()) {
+            PostOneboxList(post.oneboxes)
+        }
+        if (post.attachments.isNotEmpty()) {
+            PostAttachmentList(attachments = post.attachments)
+        }
+
+        if (post.signature != null) {
+            AutoMarqueeText(
+                text = "— ${post.signature}",
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 2,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (post.relatedLinks.isNotEmpty()) {
+            PostLinksCard(links = post.relatedLinks, onOpenForumLink = onOpenForumLink)
+        }
+        if (overflowing) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = PostCardDefaults.TouchSize, minHeight = 32.dp)
+                        .clip(ButtonDefaults.shape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(
+                                if (expanded) R.string.post_collapse_content else R.string.post_expand_content,
+                            ),
+                        ) {
+                            if (expanded) resize?.start(itemKey, animate) else resize?.release(itemKey)
+                            keepBody = expanded && animate
+                            expanded = !expanded
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = stringResource(if (expanded) R.string.post_collapse else R.string.post_expand),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
             }
         }
     }
@@ -316,6 +334,7 @@ private fun PostAttachmentList(attachments: List<PostAttachment>) {
 @Composable
 internal fun TransformingLazyColumnItemScope.PostCard(
     post: TopicPost,
+    reactionRequest: (Long) -> ForumRequest,
     transformationSpec: TransformationSpec,
     onLongClick: () -> Unit,
     onOpenUser: (String) -> Unit,
@@ -324,22 +343,18 @@ internal fun TransformingLazyColumnItemScope.PostCard(
     onBoostFeedback: (String) -> Unit,
     onReply: (() -> Unit)?,
     onReplyBoost: ((String, String) -> Unit)?,
-    editingBoost: Boolean,
-    onBoostTarget: ((Long?) -> Unit)?,
+    onBoostTarget: ((Long) -> Unit)?,
     onOpenMermaid: ((String) -> Unit)? = null,
     highlighted: Boolean = false,
     headingAnchor: HeadingAnchor? = null,
     answerScore: Int? = null,
     myAnswerVote: Int = 0,
     onAnswerVoteClick: (() -> Unit)? = null,
-    startExpanded: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = CardDefaults.shape
     val spacing = PostCardDefaults.spacing
-    val resolvedUserTitle = post.userTitle
-        ?: LocalForumStore.users.firstOrNull { it.username.equals(post.author, ignoreCase = true) }?.title
-    val headerModifier = Modifier.combinedClickable(
+    val headerModifier = Modifier.clip(MaterialTheme.shapes.small).combinedClickable(
         role = Role.Button,
         onClickLabel = stringResource(R.string.action_view_profile, post.author),
         onLongClickLabel = stringResource(R.string.topic_post_actions),
@@ -353,8 +368,8 @@ internal fun TransformingLazyColumnItemScope.PostCard(
         label = "postCardHighlight",
     )
 
-    val headerAndBody: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth()) {
+    val headerAndBody: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.fillMaxWidth()) {
             if (post.acceptedAnswer) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -376,32 +391,6 @@ internal fun TransformingLazyColumnItemScope.PostCard(
             }
 
             PostAuthorRow(post = post, modifier = headerModifier)
-            val title = resolvedUserTitle?.takeIf { AppPreferences.showUserTitle && it.isNotBlank() }
-            val role = post.userRole?.takeIf { AppPreferences.showBadges && it != title }
-            if (role != null || title != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = spacing),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (role != null) {
-                        Badge(
-                            text = role,
-                            containerColor = scheme.tertiaryContainer,
-                            contentColor = scheme.onTertiaryContainer,
-                        )
-                    }
-                    if (title != null) {
-                        AutoMarqueeText(
-                            text = title,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             // Answer score
             if (answerScore != null) {
                 Row(
@@ -414,20 +403,23 @@ internal fun TransformingLazyColumnItemScope.PostCard(
                         containerColor = scheme.primaryContainer,
                         contentColor = scheme.onPrimaryContainer,
                     )
+                    if (onAnswerVoteClick == null) {
+                        Text(stringResource(R.string.post_answer_votes, answerScore), style = MaterialTheme.typography.labelSmall)
+                        return@Row
+                    }
                     CompactChipButton(
                         label = when (myAnswerVote) {
                             1 -> stringResource(R.string.post_answer_votes_up, answerScore)
                             -1 -> stringResource(R.string.post_answer_votes_down, answerScore)
                             else -> stringResource(R.string.post_answer_votes, answerScore)
                         },
-                        onClick = { onAnswerVoteClick?.invoke() },
+                        onClick = onAnswerVoteClick,
                         modifier = Modifier.weight(1f),
                         emphasis = when (myAnswerVote) {
                             1 -> ChipEmphasis.HIGH
                             -1 -> ChipEmphasis.ERROR
                             else -> ChipEmphasis.MEDIUM
                         },
-                        enabled = onAnswerVoteClick != null,
                         height = 36.dp,
                         reserveTouchTarget = true,
                     )
@@ -435,51 +427,37 @@ internal fun TransformingLazyColumnItemScope.PostCard(
             }
 
             if (post.replyTo != null) {
-                Row(
-                    modifier = Modifier
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.post_open_parent_floor),
-                            onClick = onOpenParentPreview,
-                        )
-                        .defaultMinSize(minWidth = PostCardDefaults.TouchSize, minHeight = PostCardDefaults.TouchSize)
-                        .wrapContentSize()
-                        .clip(ButtonDefaults.shape)
-                        .background(scheme.surfaceContainerHigh)
-                        .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                CompactPillButton(
+                    onClick = onOpenParentPreview,
+                    onClickLabel = stringResource(R.string.post_open_parent_floor),
+                    containerColor = scheme.surfaceContainerHigh,
+                    contentColor = scheme.onSurface,
+                    visualHeight = PostCardDefaults.PreviewAvatarSize + 12.dp,
+                    touchHeight = 40.dp,
+                    horizontalPadding = 6.dp,
                 ) {
-                    if (AppPreferences.showAvatars) {
-                        WearAvatar(
-                            name = post.replyTo,
-                            size = PostCardDefaults.PreviewAvatarSize,
-                            description = stringResource(R.string.avatar_named, post.replyTo),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Reply,
-                            contentDescription = null,
-                            modifier = Modifier.size(PostCardDefaults.ActionIconSize),
-                            tint = scheme.primary,
-                        )
-                    }
+                    WearAvatar(
+                        name = post.replyTo,
+                        size = PostCardDefaults.PreviewAvatarSize,
+                        description = stringResource(R.string.avatar_named, post.replyTo),
+                    )
                     AutoMarqueeText(
                         text = stringResource(R.string.post_reply_to, post.replyTo),
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f, fill = false).padding(start = 5.dp, end = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurface,
                     )
                 }
             }
 
-            CollapsibleMarkdown(
-                markdown = post.markdown,
+            PostBody(
+                post = post,
                 itemKey = "post-${post.id}",
                 headingAnchor = headingAnchor?.takeIf { it.postId == post.id },
+                onOpenForumLink = onOpenForumLink,
                 onOpenMermaid = onOpenMermaid,
-                startExpanded = startExpanded,
             )
+            PostTime(post.time)
         }
     }
 
@@ -492,132 +470,44 @@ internal fun TransformingLazyColumnItemScope.PostCard(
                 .fillMaxWidth()
                 .background(scheme.surfaceContainer, shape)
                 .then(if (jumpBorder.alpha > 0f) Modifier.border(2.dp, jumpBorder, shape) else Modifier)
-                .padding(vertical = PostCardDefaults.verticalPadding),
+                .padding(
+                    top = CardDefaults.ContentPadding.calculateTopPadding(),
+                    bottom = CardDefaults.ContentPadding.calculateBottomPadding(),
+                ),
         ) {
             val inset = Modifier.padding(horizontal = PostCardDefaults.horizontalPadding)
-            Column(modifier = inset, verticalArrangement = Arrangement.spacedBy(spacing)) {
-                headerAndBody()
-                if (post.oneboxes.isNotEmpty()) {
-                    PostOneboxList(post.oneboxes)
-                }
-                if (post.attachments.isNotEmpty()) {
-                    PostAttachmentList(attachments = post.attachments)
-                }
-
-                if (AppPreferences.showSignature && post.signature != null) {
-                    AutoMarqueeText(
-                        text = "— ${post.signature}",
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 2,
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-
-                if (post.relatedLinks.isNotEmpty()) {
-                    PostLinksCard(links = post.relatedLinks, onOpenForumLink = onOpenForumLink)
-                }
-            }
+            headerAndBody(inset)
+            val actions = LocalForumActions.current
             val boosts = LocalForumStore.boostsFor(post)
-            val ownPost = post.author.equals(LocalForumStore.currentUsername, ignoreCase = true)
+            val otherAuthor = LocalForumStore.owns(post) == false
             val boostTarget = onBoostTarget?.takeIf {
-                AppPreferences.loggedIn && !ownPost && boosts.none { boost ->
+                actions.writable && otherAuthor && boosts.none { boost ->
                     boost.users.any { it.equals(LocalForumStore.currentUsername, ignoreCase = true) }
                 }
             }
-            val addBoost = boostTarget?.takeUnless { editingBoost }?.let { open -> { open(post.id) } }
-            if (AppPreferences.showPostActions && !(editingBoost && boosts.isEmpty())) {
-                PostReactionBar(
-                    groups = LocalForumStore.postReactionGroups(post),
-                    mine = LocalForumStore.postReactions[post.id],
-                    ownPost = ownPost,
-                    onToggle = { LocalForumStore.togglePostReaction(post.id, it) },
-                    onOpenUser = onOpenUser,
-                    onReply = onReply,
-                    onBoost = addBoost.takeIf { boosts.isEmpty() },
-                    onMore = onLongClick,
-                )
-            }
-            if (boosts.isNotEmpty()) {
-                PostBoostList(
-                    boosts = boosts,
-                    modifier = inset,
-                    postId = post.id,
-                    onOpenUser = onOpenUser,
-                    onReplyBoost = onReplyBoost,
-                    onFeedback = onBoostFeedback,
-                    onAddBoost = addBoost,
-                )
-            }
-            if (editingBoost && boostTarget != null) {
-                val published = stringResource(R.string.topic_boost_published)
-                BoostInput(onClose = { boostTarget(null) }) { text ->
-                    if (LocalForumStore.addBoost(post.id, text)) {
-                        boostTarget(null)
-                        onBoostFeedback(published)
-                    }
+            PostReactionBar(
+                groups = LocalForumStore.postReactionGroups(post),
+                likeCount = post.likeCount,
+                reactionRequest = { post.takeIf { it.reactions.isNotEmpty() }?.let { reactionRequest(it.id) } },
+                mine = LocalForumStore.postReactions[post.id],
+                otherAuthor = otherAuthor,
+                onToggle = { actions.reaction(post.id, it) },
+                onOpenUser = onOpenUser,
+                onReply = onReply,
+                onBoost = boostTarget?.let { open -> { open(post.id) } },
+                onMore = onLongClick,
+            ) { scale ->
+                if (boosts.isNotEmpty()) {
+                    PostBoostList(
+                        boosts = boosts,
+                        scale = scale,
+                        postId = post.id,
+                        onOpenUser = onOpenUser,
+                        onReplyBoost = onReplyBoost,
+                        onFeedback = onBoostFeedback,
+                    )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BoostInput(onClose: () -> Unit, onSend: (String) -> Unit) {
-    val input = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val listFocus = LocalListFocus.current
-    val scheme = MaterialTheme.colorScheme
-    fun finish() {
-        keyboard?.hide()
-        listFocus?.requestFocus()
-    }
-    fun cancel() {
-        finish()
-        onClose()
-    }
-    fun submit() {
-        if (input.text.isBlank()) return
-        finish()
-        onSend(input.text.toString())
-    }
-    BackHandler(onBack = ::cancel)
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        keyboard?.show()
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(ButtonDefaults.shape).background(scheme.surfaceContainerLow),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = ::cancel) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.action_cancel), Modifier.size(18.dp))
-        }
-        BasicTextField(
-            state = input,
-            modifier = Modifier.weight(1f).focusRequester(focus),
-            inputTransformation = InputTransformation.maxLengthTrim(80),
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(scheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            onKeyboardAction = { submit() },
-            decorator = { field ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                    if (input.text.isEmpty()) {
-                        AutoMarqueeText(
-                            stringResource(R.string.topic_boost_placeholder),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    field()
-                }
-            },
-        )
-        IconButton(onClick = ::submit, enabled = input.text.isNotBlank()) {
-            Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.topic_boost_publish_action), Modifier.size(18.dp))
         }
     }
 }

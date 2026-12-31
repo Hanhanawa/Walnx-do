@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,7 +71,8 @@ import androidx.wear.compose.material3.MaterialTheme
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.model.ReactionGroup
 import com.hanhanawa.walnxdo.model.reactionId
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
 import kotlinx.coroutines.launch
 
 internal const val HeartReaction = "❤️"
@@ -126,25 +128,24 @@ private val ReplyIcon = ImageVector.Builder("Reply", 18.dp, 18.dp, 24f, 24f, aut
 }.build()
 
 private val ActionSlot = 44.dp
+private val Dp.actionHeight get() = coerceAtLeast(PostCardDefaults.ActionDiameter)
 
 private fun Modifier.actionInset(slot: Dp): Modifier {
-    val diameter = 36.dp * minOf(1f, slot / ActionSlot)
-    return padding(horizontal = (slot - diameter) / 2, vertical = (PostCardDefaults.TouchSize - diameter) / 2)
+    val diameter = PostCardDefaults.ActionDiameter * (slot / ActionSlot)
+    return padding(horizontal = (slot - diameter) / 2, vertical = (slot.actionHeight - diameter) / 2)
 }
 
 @Composable
-internal fun PostActionButton(
+private fun PostActionButton(
     icon: ImageVector,
     label: String,
-    slot: Dp = PostCardDefaults.TouchSize,
-    enabled: Boolean = true,
+    slot: Dp,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     FilledIconButton(
         onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(slot, PostCardDefaults.TouchSize).actionInset(slot),
+        modifier = Modifier.size(slot, slot.actionHeight).actionInset(slot),
         shapes = IconButtonDefaults.shapes(CircleShape),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = scheme.onSurface.copy(alpha = 0.08f),
@@ -158,35 +159,61 @@ internal fun PostActionButton(
 @Composable
 internal fun PostReactionBar(
     groups: List<ReactionGroup>,
+    likeCount: Int,
+    reactionRequest: () -> ForumRequest?,
     mine: String?,
-    ownPost: Boolean,
+    otherAuthor: Boolean,
     onToggle: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     onReply: (() -> Unit)?,
     onBoost: (() -> Unit)?,
     onMore: () -> Unit,
+    boosts: @Composable (scale: Float) -> Unit,
 ) {
-    val showReactions = AppPreferences.loggedIn && (!ownPost || groups.isNotEmpty())
-    val statusSlots = listOf(showReactions, showReactions && groups.isNotEmpty()).count { it }
+    val canReact = LocalForumActions.current.writable && otherAuthor
+    val statusSlots = listOf(canReact, groups.isNotEmpty()).count { it }
     val slots = statusSlots + 1 + listOfNotNull(onBoost, onReply).size
     val extraStackWidth = when {
-        !showReactions || groups.isEmpty() -> 0.dp
+        groups.isEmpty() -> 0.dp
         else -> 8.dp + 11.dp * (groups.size.coerceAtMost(3) - 1)
     }
     // Scale FluxDO's button and gap together on small screens.
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp, end = PostCardDefaults.horizontalPadding - 4.dp)) {
+    val inset = (PostCardDefaults.horizontalPadding - 4.dp) / 2
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = inset), contentAlignment = Alignment.Center) {
         val slot = minOf(ActionSlot, (maxWidth - extraStackWidth) / slots)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (showReactions) ReactionPill(groups, mine, ownPost, slot, onToggle, onOpenUser)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    when {
+                        statusSlots > 0 -> ReactionPill(groups, mine, canReact, slot, onToggle, onOpenUser, reactionRequest)
+                        likeCount > 0 -> AutoMarqueeText(
+                            text = stringResource(R.string.profile_summary_likes, likeCount),
+                            modifier = Modifier.padding(end = PostCardDefaults.ActionSpacing),
+                            style = MaterialTheme.typography.postMetadataStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBoost != null) {
+                        PostActionButton(Icons.Rounded.RocketLaunch, stringResource(R.string.topic_boost_publish), slot, onClick = onBoost)
+                    }
+                    if (onReply != null) {
+                        PostActionButton(ReplyIcon, stringResource(R.string.post_reply), slot, onClick = onReply)
+                    }
+                    PostActionButton(Icons.Rounded.MoreHoriz, stringResource(R.string.topic_post_actions), slot, onClick = onMore)
+                }
             }
-            if (onBoost != null) {
-                PostActionButton(Icons.Rounded.RocketLaunch, stringResource(R.string.topic_boost_publish), slot, onClick = onBoost)
-            }
-            if (onReply != null) {
-                PostActionButton(ReplyIcon, stringResource(R.string.post_reply), slot, onClick = onReply)
-            }
-            PostActionButton(Icons.Rounded.MoreHoriz, stringResource(R.string.topic_post_actions), slot, onClick = onMore)
+            boosts(slot / ActionSlot)
         }
     }
 }
@@ -195,13 +222,14 @@ internal fun PostReactionBar(
 private fun ReactionPill(
     groups: List<ReactionGroup>,
     mine: String?,
-    ownPost: Boolean,
+    canReact: Boolean,
     slot: Dp,
     onToggle: (String) -> Unit,
     onOpenUser: (String) -> Unit,
+    reactionRequest: () -> ForumRequest?,
 ) {
     var showUsers by remember { mutableStateOf(false) }
-    var picker by remember { mutableStateOf(false) }
+    var picker by remember(canReact) { mutableStateOf(false) }
     val drag = remember { ReactionDrag() }
     val scheme = MaterialTheme.colorScheme
     val reduced = LocalReduceMotion.current
@@ -224,19 +252,15 @@ private fun ReactionPill(
             }
         }
     }
-    val pick: (() -> Unit)? = if (ownPost) null else ({ picker = true })
+    val pick: (() -> Unit)? = if (canReact) ({ picker = true }) else null
     val longPressLabel = stringResource(R.string.reaction_add_action)
-    val likeLabel = when {
-        mine == null -> stringResource(R.string.post_like)
-        reactionId(mine) == "heart" -> stringResource(R.string.post_unlike)
-        else -> stringResource(R.string.reaction_remove, reactionLabel(mine))
-    }
-    val touch = PostCardDefaults.TouchSize
+    val touch = slot.actionHeight
     val scale = slot / ActionSlot
     // Both halves of the pill use the same drag origin.
     Box(
         Modifier.onGloballyPositioned { drag.source = it }
-            .pointerInput(drag) {
+            .pointerInput(drag, canReact) {
+                if (!canReact) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var moved = false
@@ -270,6 +294,7 @@ private fun ReactionPill(
                 ReactionSummary(
                     groups = groups,
                     total = total,
+                    showLoneHeart = !canReact,
                     scale = scale,
                     countColor = if (mine == null) scheme.onSurfaceVariant else scheme.primary,
                     modifier = Modifier.weight(1f, fill = false).defaultMinSize(minWidth = slot, minHeight = touch)
@@ -278,13 +303,19 @@ private fun ReactionPill(
                             indication = null,
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.topic_view_reactions, total),
-                            onLongClickLabel = longPressLabel.takeUnless { ownPost },
+                            onLongClickLabel = longPressLabel.takeIf { canReact },
                             onLongClick = pick,
                             onClick = { showUsers = true },
-                        ).padding(start = 16.dp * scale, end = 6.dp * scale),
+                        ).padding(start = 16.dp * scale, end = (if (canReact) 6.dp else 16.dp) * scale),
                 )
             }
-            val action = if (ownPost) Modifier else Modifier.combinedClickable(
+            if (!canReact) return@Row
+            val likeLabel = when {
+                mine == null -> stringResource(R.string.post_like)
+                reactionId(mine) == "heart" -> stringResource(R.string.post_unlike)
+                else -> stringResource(R.string.reaction_remove, reactionLabel(mine))
+            }
+            val action = Modifier.combinedClickable(
                 interactionSource = press,
                 indication = null,
                 role = Role.Button,
@@ -310,7 +341,7 @@ private fun ReactionPill(
             }
         }
     }
-    if (picker && !ownPost) {
+    if (picker && canReact) {
         val layer = LocalPickerLayer.current
         DisposableEffect(layer, drag, mine) {
             val content: PickerLayer = {
@@ -332,6 +363,7 @@ private fun ReactionPill(
     if (showUsers) {
         ReactionUsersDialog(
             groups = groups,
+            request = reactionRequest(),
             onDismiss = { showUsers = false },
             onOpenUser = { showUsers = false; onOpenUser(it) },
         )
@@ -343,6 +375,7 @@ private fun ReactionPill(
 private fun ReactionSummary(
     groups: List<ReactionGroup>,
     total: Int,
+    showLoneHeart: Boolean,
     scale: Float,
     countColor: Color,
     modifier: Modifier,
@@ -356,7 +389,7 @@ private fun ReactionSummary(
                 color = countColor,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
             )
-            if (!groups.all { reactionId(it.emoji) == "heart" }) {
+            if (showLoneHeart || groups.any { reactionId(it.emoji) != "heart" }) {
                 groups.take(3).forEach { group -> ReactionEmoji(group.emoji, size = iconSize) }
             }
         },

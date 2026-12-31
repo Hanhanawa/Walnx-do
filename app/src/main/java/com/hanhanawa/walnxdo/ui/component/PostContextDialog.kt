@@ -13,17 +13,6 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.model.TopicPost
-import com.hanhanawa.walnxdo.model.plainText
-
-// Match by author only when the reply has no parent ID.
-fun resolveParentPost(post: TopicPost, allPosts: List<TopicPost>): TopicPost? {
-    post.parentId?.let { parentId ->
-        return allPosts.firstOrNull { it.id == parentId }
-    }
-    val replyTo = post.replyTo ?: return null
-    val candidates = allPosts.filter { it.id != post.id && it.author.equals(replyTo, ignoreCase = true) }
-    return candidates.lastOrNull { it.floor < post.floor }
-}
 
 @Composable
 fun ParentPostPreviewDialog(
@@ -37,6 +26,7 @@ fun ParentPostPreviewDialog(
     val exit = rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
     val scheme = MaterialTheme.colorScheme
     LongPressMenuPage(
+        icon = Icons.Rounded.History,
         title = stringResource(R.string.post_parent_context),
         onDismissRequest = exit.cancel,
         modifier = exit.modifier,
@@ -53,11 +43,15 @@ fun ParentPostPreviewDialog(
                             color = scheme.primary,
                         )
                     }
-                    Text(
-                        text = post.plainText().ifBlank { stringResource(R.string.post_no_excerpt) },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurface,
+                    WearHtmlContent(
+                        markdown = post.content.ifBlank { stringResource(R.string.post_no_excerpt) },
+                        format = post.format,
+                        loadPostImages = post.cooked != null,
+                        compact = true,
+                        insetByCard = true,
+                        itemKey = "parent-preview-${post.id}",
                     )
+                    PostTime(post.time)
                 }
             }
         }
@@ -67,10 +61,7 @@ fun ParentPostPreviewDialog(
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 label = stringResource(R.string.post_view_original_floor, post.floor),
                 secondaryText = "@${post.author} · ${post.time}",
-                onClick = {
-                    exit.cancel()
-                    onOpenFloor(post)
-                },
+                onClick = { exit.afterClose { onOpenFloor(post) } },
             )
         }
         if (parent != null) {
