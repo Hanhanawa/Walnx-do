@@ -1,5 +1,10 @@
 package com.hanhanawa.walnxdo.ui.screen.main
 
+import androidx.annotation.StringRes
+import com.hanhanawa.walnxdo.ui.navigation.PageBackHandler
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.filled.PendingActions
+import com.hanhanawa.walnxdo.data.forum.ForumFailure
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
@@ -12,10 +17,10 @@ import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.MilitaryTech
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.runtime.Composable
@@ -28,21 +33,33 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.state.PrefValues
+import androidx.wear.compose.foundation.LocalScreenIsActive
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import com.hanhanawa.walnxdo.ui.component.ConfirmDialog
 import com.hanhanawa.walnxdo.ui.component.EmptyState
+import com.hanhanawa.walnxdo.ui.component.pageRetry
+import com.hanhanawa.walnxdo.ui.component.LoadFailureContent
 import com.hanhanawa.walnxdo.ui.component.ProfileAccountCard
 import com.hanhanawa.walnxdo.ui.component.ProfileMenuCard
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.TopicLongPressDialog
 import com.hanhanawa.walnxdo.model.TopicSummary
+import com.hanhanawa.walnxdo.model.ForumCategory
+import com.hanhanawa.walnxdo.ui.state.isVisible
 import com.hanhanawa.walnxdo.ui.component.WearHorizontalPager
 import com.hanhanawa.walnxdo.ui.component.topicFeedItems
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
+import com.hanhanawa.walnxdo.ui.state.ForumLoad
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.ui.state.message
 import com.hanhanawa.walnxdo.ui.component.settings.lazySegmentedColumn
 import com.hanhanawa.walnxdo.ui.screen.profile.PersonalListKind
+
+private enum class HomePage(@StringRes val headerTitleRes: Int) {
+    Feed(R.string.tab_home),
+    Profile(R.string.tab_profile),
+}
 
 private data class ProfileMenuEntry(
     val title: String,
@@ -56,9 +73,9 @@ internal fun ReadingMenuScreen(
     onOpenReadLater: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val entries = listOf(
-        ProfileMenuEntry(stringResource(R.string.home_menu_bookmarks), Icons.Filled.Bookmark) { onOpenPersonalList(PersonalListKind.Bookmarks.name) },
-        ProfileMenuEntry(stringResource(R.string.home_menu_drafts), Icons.Filled.Drafts) { onOpenPersonalList(PersonalListKind.Drafts.name) },
+    val entries = listOfNotNull(
+        ProfileMenuEntry(stringResource(R.string.home_menu_bookmarks), Icons.Filled.Bookmark) { onOpenPersonalList(PersonalListKind.Bookmarks.name) }.takeIf { LocalForumStore.currentUser != null },
+        ProfileMenuEntry(stringResource(R.string.home_menu_drafts), Icons.Filled.Drafts) { onOpenPersonalList(PersonalListKind.Drafts.name) }.takeIf { LocalForumStore.currentUser != null },
         ProfileMenuEntry(stringResource(R.string.home_menu_history), Icons.Filled.History) { onOpenPersonalList(PersonalListKind.History.name) },
         ProfileMenuEntry(stringResource(R.string.home_menu_read_later), Icons.Rounded.WatchLater, onOpenReadLater),
     )
@@ -77,7 +94,7 @@ internal fun CommunityMenuScreen(
         ProfileMenuEntry(stringResource(R.string.home_menu_chat), Icons.Filled.Forum) { onOpenMessages("chat") },
         ProfileMenuEntry(stringResource(R.string.home_menu_following), Icons.Filled.RssFeed) { onOpenPersonalList(PersonalListKind.Following.name) },
         ProfileMenuEntry(stringResource(R.string.home_menu_groups), Icons.Filled.Groups) { onOpenUtility("groups") },
-        ProfileMenuEntry(stringResource(R.string.home_menu_pending), Icons.Filled.VerifiedUser) { onOpenUtility("pending") },
+        ProfileMenuEntry(stringResource(R.string.home_menu_pending), Icons.Filled.PendingActions) { onOpenUtility("pending") },
     )
     ProfileMenu(stringResource(R.string.home_section_community), entries, onBack)
 }
@@ -97,8 +114,11 @@ internal fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenPanel: (() -> Unit)? = null,
     hasOperationsPanel: Boolean = false,
-    isRefreshing: Boolean = false,
-    selectedCategory: String? = null,
+    feed: ForumLoad,
+    onRetry: () -> Unit,
+    onDismissFailure: () -> Unit,
+    onLoadMore: (ForumLoad) -> Unit,
+    selectedCategory: ForumCategory? = null,
     onOpenUserProfile: (String) -> Unit = {},
     onOpenReading: () -> Unit,
     onOpenCommunity: () -> Unit,
@@ -107,10 +127,23 @@ internal fun HomeScreen(
     onOpenTrust: () -> Unit,
     onLogout: () -> Unit,
     onOpenLogin: () -> Unit,
+    onVerifyFeed: (() -> Unit)?,
 ) {
-    val pages = remember { homeFeedPages() }
+    val pages = HomePage.entries
+    val firstPage = LocalForumStore.topics.isEmpty()
+    val loadingFeed = feed.pageLoading(!firstPage)
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    val listStates = pages.associate { page -> page.key to rememberTransformingLazyColumnState() }
+    val profileSelected = pages[pagerState.currentPage] == HomePage.Profile
+    val onFeed = LocalScreenIsActive.current && !profileSelected && !pagerState.isScrollInProgress
+    val verify = onFeed && onVerifyFeed != null
+    LaunchedEffect(verify, feed) {
+        if (verify && feed.canOpenVerification && feed.failure == ForumFailure.VerificationRequired && !feed.verificationOpened) {
+            feed.verificationOpened = true
+            onVerifyFeed()
+        }
+    }
+    val feedState = rememberTransformingLazyColumnState()
+    val profileState = rememberTransformingLazyColumnState()
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
     ConfirmDialog(
         visible = confirmLogout,
@@ -127,19 +160,18 @@ internal fun HomeScreen(
     WearHorizontalPager(
         pagerState = pagerState,
         pages = pages,
-        bottomBar = null,
+        showPageIndicator = profileSelected || feed.failure == null || feed.appending,
     ) { page ->
-        val state = listStates.getValue(page.key)
-        if (page.key == "profile") {
+        if (page == HomePage.Profile) {
             val account = LocalForumStore.currentUser
             val displayName = account?.let {
                 LocalForumStore.profileOverrides[it.username]?.displayName?.takeIf(String::isNotBlank) ?: it.displayName
             }
             val entries = buildList {
-                add(ProfileMenuEntry(stringResource(R.string.home_section_content), Icons.Filled.Bookmark, onOpenReading))
+                add(ProfileMenuEntry(stringResource(R.string.home_section_content), Icons.AutoMirrored.Rounded.MenuBook, onOpenReading))
                 if (account != null) {
                     add(ProfileMenuEntry(stringResource(R.string.home_section_community), Icons.Filled.Forum, onOpenCommunity))
-                    val unread = LocalForumStore.notifications.count { it.unread }
+                    val unread = account.unreadNotifications ?: LocalForumStore.notifications.count { it.unread }
                     val notices = when {
                         AppPreferences.notificationShowUnreadCount && unread > 0 -> stringResource(R.string.home_menu_notifications_unread, unread)
                         else -> stringResource(R.string.home_menu_notifications)
@@ -153,7 +185,7 @@ internal fun HomeScreen(
                     add(ProfileMenuEntry(stringResource(R.string.profile_logout), Icons.AutoMirrored.Filled.Logout) { confirmLogout = true })
                 }
             }
-            ScreenList(listState = state, pageTitle = stringResource(page.headerTitleRes), backToTop = true) { spec ->
+            ScreenList(listState = profileState, pageTitle = stringResource(page.headerTitleRes), backToTop = true) { spec ->
                 item(key = "profile-account") {
                     ProfileAccountCard(
                         transformationSpec = spec,
@@ -174,46 +206,61 @@ internal fun HomeScreen(
             var longPressedTopic by remember { mutableStateOf<TopicSummary?>(null) }
             val feedSort = AppPreferences.homeFeedSort
             val feedTag = AppPreferences.homeFeedTag
-            val visibleTopics by remember(page.topics, selectedCategory, feedSort, feedTag) {
+            val unfiltered = selectedCategory == null && feedTag.isBlank() && feedSort == PrefValues.SortLatest
+            val visibleTopics = remember(selectedCategory, feedSort, feedTag) {
                 derivedStateOf {
-                    val categoryTopics = if (selectedCategory != null) {
-                        page.topics.filter { it.category == selectedCategory }
-                    } else {
-                        page.topics
+                    val filtered = LocalForumStore.topics.filter { topic ->
+                        (selectedCategory == null || topic.categoryId == selectedCategory.id) &&
+                            (feedTag.isBlank() || feedTag in topic.tags) &&
+                            topic.isVisible()
                     }
-                    val base = if (feedTag.isBlank()) categoryTopics else categoryTopics.filter { feedTag in it.tags }
-                    val orderedTopics = when (feedSort) {
-                        PrefValues.SortNewReplies -> base.filter { it.replies > 0 }.sortedByDescending { it.replies }
-                        PrefValues.SortUnread -> base.filter { it.unread || LocalForumStore.unreadTopics[it.id] == true }
-                        else -> base.sortedWith(compareByDescending<TopicSummary> { it.pinned })
-                    }
-                    orderedTopics.filterNot { topic ->
-                        LocalForumStore.deletedTopics.containsKey(topic.id) ||
-                            AppPreferences.isTopicFiltered(topic.title, topic.author, topic.excerpt)
+                    when (feedSort) {
+                        PrefValues.SortNewReplies -> filtered.filter { it.replies > 0 }
+                        PrefValues.SortUnread -> filtered.filter { it.unread || LocalForumStore.unreadTopics[it.id] == true }
+                        else -> {
+                            val (pinned, regular) = filtered.partition { it.pinned }
+                            pinned + regular
+                        }
                     }
                 }
-            }
+            }.value
             // Restore the scroll anchor unless the filter or sort changed.
-            val criteria = listOf(selectedCategory.orEmpty(), feedSort, feedTag)
+            val criteria = listOf(selectedCategory?.id?.toString().orEmpty(), feedSort, feedTag)
             var appliedCriteria by rememberSaveable { mutableStateOf(criteria) }
             LaunchedEffect(criteria) {
                 if (criteria != appliedCriteria) {
-                    state.scrollToItem(0)
+                    feedState.scrollToItem(0)
                     appliedCriteria = criteria
                 }
             }
+            if (feed.failure != null && !feed.appending) {
+                PageBackHandler(enabled = verify && !firstPage, onBack = onDismissFailure)
+                ScreenList(
+                    onOpenPanel = onOpenPanel,
+                    panelLabel = stringResource(R.string.ops_home_title),
+                    hasOperationsPanel = hasOperationsPanel,
+                    onConfirm = onRetry,
+                    confirmLabel = stringResource(R.string.network_retry),
+                    confirmIcon = Icons.Rounded.Refresh,
+                ) { spec ->
+                    item { LoadFailureContent(spec, reason = stringResource(feed.failure.message)) }
+                }
+                return@WearHorizontalPager
+            }
             ScreenList(
-                listState = state,
-                pageTitle = if (selectedCategory != null) selectedCategory else stringResource(page.headerTitleRes),
+                listState = feedState,
+                pageTitle = selectedCategory?.name ?: stringResource(page.headerTitleRes),
                 onOpenPanel = onOpenPanel,
                 panelLabel = stringResource(R.string.ops_home_title),
                 hasOperationsPanel = hasOperationsPanel,
-                isRefreshing = isRefreshing,
+                isLoading = loadingFeed,
+                isRefreshing = feed.refreshing,
+                onEndReached = if (onFeed) feed.nextPage(onLoadMore) else null,
                 backToTop = visibleTopics.isNotEmpty(),
             ) { spec ->
                 if (visibleTopics.isEmpty()) {
                     item(key = "home-empty") {
-                        if (page.topics.isEmpty()) {
+                        if (firstPage && unfiltered) {
                             EmptyState(spec, Icons.Filled.Forum, stringResource(R.string.home_empty_feed))
                             return@item
                         }
@@ -222,10 +269,13 @@ internal fun HomeScreen(
                 }
                 topicFeedItems(
                     topics = visibleTopics,
+                    highlightPinned = true,
+                    showCategory = unfiltered,
                     transformationSpec = spec,
                     onOpenTopic = onOpenTopic,
                     onLongClick = { longPressedTopic = it },
                 )
+                pageRetry(spec, feed, onLoadMore)
             }
             longPressedTopic?.let { topic ->
                 TopicLongPressDialog(

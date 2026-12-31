@@ -1,6 +1,7 @@
 package com.hanhanawa.walnxdo
 
-import androidx.compose.runtime.mutableIntStateOf
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.view.KeyEvent
 import android.provider.Settings
@@ -19,9 +20,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -33,30 +34,41 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.LocalReduceMotion
+import com.hanhanawa.walnxdo.data.forumNotificationOwner
+import com.hanhanawa.walnxdo.data.login.ForumSessionStore
 import com.hanhanawa.walnxdo.data.reactions.loadReactionImages
+import com.hanhanawa.walnxdo.model.ComposerLimits
+import com.hanhanawa.walnxdo.ui.state.LocalComposerLimits
 import com.hanhanawa.walnxdo.data.withAppLanguage
 import com.hanhanawa.walnxdo.ui.component.LocalReactionImages
+import com.hanhanawa.walnxdo.ui.component.LocalReactionSources
 import com.hanhanawa.walnxdo.ui.component.LocalTimeOptions
 import com.hanhanawa.walnxdo.ui.component.StartupHost
 import com.hanhanawa.walnxdo.ui.component.TimeOptions
 import com.hanhanawa.walnxdo.ui.navigation.WalnxDoNavigation
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
-import com.hanhanawa.walnxdo.ui.theme.PaletteStyle
-import com.hanhanawa.walnxdo.ui.theme.ThemeSettings
+import com.hanhanawa.walnxdo.ui.state.ForumViewModel
+import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import com.hanhanawa.walnxdo.ui.theme.WalnxDoTheme
-import com.hanhanawa.walnxdo.ui.theme.coerceCompatibleWith
-import com.materialkolor.dynamiccolor.ColorSpec
-import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private class StartupViewModel(cacheDir: File) : ViewModel() {
-    var reactionImages by mutableStateOf(emptyMap<String, Bitmap?>())
+private class StartupViewModel(context: Context) : ViewModel() {
+    var limits by mutableStateOf(ComposerLimits())
         private set
+    var reactionSources by mutableStateOf<Set<String>?>(null)
+        private set
+    val reactionImages = mutableStateMapOf<String, Bitmap?>()
 
     init {
-        AppPreferences.appliedUiScale = AppPreferences.uiScale
-        viewModelScope.launch { reactionImages = loadReactionImages(cacheDir) }
+        viewModelScope.launch {
+            loadReactionImages(
+                context,
+                onSettings = { limits = it },
+                onSources = { reactionSources = it },
+                onImage = { id, bitmap -> reactionImages[id] = bitmap },
+            )
+        }
     }
 }
 
@@ -73,6 +85,18 @@ internal class AppMotionScale : MotionDurationScale {
 }
 
 class MainActivity : ComponentActivity() {
+    private var notificationOwner by mutableStateOf<Long?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        notificationOwner = intent.forumNotificationOwner()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppPreferences.refreshLanguage(this)
+    }
+
     override fun onResume() {
         super.onResume()
         AppPreferences.refreshLanguage(this)
@@ -89,6 +113,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         AppPreferences.initialize(applicationContext)
+        if (savedInstanceState == null) notificationOwner = intent.forumNotificationOwner()
         val motion = AppMotionScale()
         val parent = window.decorView.createLifecycleAwareWindowRecomposer(motion, lifecycle)
         setContent(parent = parent) {
@@ -103,7 +128,8 @@ class MainActivity : ComponentActivity() {
                 observer.onChange(false)
                 onDispose { contentResolver.unregisterContentObserver(observer) }
             }
-            val startup = viewModel { StartupViewModel(application.cacheDir) }
+            val startup = viewModel { StartupViewModel(application) }
+            val forum = viewModel { ForumViewModel(ForumSessionStore(application)) }
             val baseConfiguration = LocalConfiguration.current
             val languageTag = AppPreferences.languageTag
             val appContext = remember(languageTag) { withAppLanguage(languageTag) }
@@ -129,21 +155,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            var dynamicColor by rememberSaveable { mutableStateOf(true) }
-            var highContrast by rememberSaveable { mutableStateOf(false) }
-            var themeSeed by rememberSaveable { mutableIntStateOf(com.hanhanawa.walnxdo.ui.theme.DefaultSeedColor) }
-            var paletteName by rememberSaveable { mutableStateOf(PaletteStyle.TonalSpot.name) }
-            var colorSpecName by rememberSaveable { mutableStateOf(ColorSpec.SpecVersion.SPEC_2021.name) }
-            val paletteStyle = PaletteStyle.entries.firstOrNull { it.name == paletteName } ?: PaletteStyle.TonalSpot
-            val colorSpec = ColorSpec.SpecVersion.entries.firstOrNull { it.name == colorSpecName } ?: ColorSpec.SpecVersion.SPEC_2021
-            val themeSettings = ThemeSettings(
-                dynamicColor = dynamicColor,
-                highContrast = highContrast,
-                seedColor = themeSeed,
-                paletteStyle = paletteStyle.coerceCompatibleWith(colorSpec),
-                colorSpec = colorSpec,
-            )
-
+            val themeSettings = AppPreferences.themeSettings
             val reduceMotion = LocalReduceMotion.current || motion.systemScale == 0f || AppPreferences.animationSpeed == 0f
             val keepScreenOn = AppPreferences.keepScreenOn
             SideEffect {
@@ -154,23 +166,25 @@ class MainActivity : ComponentActivity() {
             WalnxDoTheme(settings = themeSettings) {
                 CompositionLocalProvider(
                     LocalReactionImages provides startup.reactionImages,
+                    LocalReactionSources provides startup.reactionSources,
+                    LocalComposerLimits provides startup.limits,
                     LocalContext provides appContext,
                     LocalConfiguration provides appliedConfiguration,
                     LocalDensity provides appliedDensity,
                     LocalReduceMotion provides reduceMotion,
                     LocalTimeOptions provides TimeOptions(AppPreferences.timeDisplay, AppPreferences.immersiveTime),
                 ) {
-                    StartupHost(onboarding = !AppPreferences.onboardingCompleted) { entrance ->
+                    StartupHost(
+                        onboarding = !AppPreferences.onboardingCompleted,
+                        ready = { !forum.initializing && !forum.site.loading && !forum.feed.pageLoading(LocalForumStore.topics.isNotEmpty()) },
+                    ) { entrance ->
                         WalnxDoNavigation(
+                            forum = forum,
                             themeSettings = themeSettings,
                             welcomeEntrance = entrance,
-                            onThemeSettingsChanged = { settings ->
-                                dynamicColor = settings.dynamicColor
-                                highContrast = settings.highContrast
-                                themeSeed = settings.seedColor
-                                paletteName = settings.paletteStyle.coerceCompatibleWith(settings.colorSpec).name
-                                colorSpecName = settings.colorSpec.name
-                            },
+                            notificationOwner = notificationOwner,
+                            onNotificationHandled = { notificationOwner = null },
+                            onThemeSettingsChanged = AppPreferences::changeTheme,
                         )
                     }
                 }
