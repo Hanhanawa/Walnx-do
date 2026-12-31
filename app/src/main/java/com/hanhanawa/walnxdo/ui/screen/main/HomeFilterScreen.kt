@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.screen.main
 
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.Icons
@@ -11,7 +12,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.homeTopics
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.SectionHeader
@@ -77,6 +77,7 @@ fun HomeFilterScreen(
                 SettingsTextFieldWidget(
                     spec, stringResource(R.string.home_jump_title), jumpInput,
                     onValueChange = { jumpInput = it.trim().take(32); jumpError = null },
+                    icon = Icons.Rounded.Tag,
                     placeholder = stringResource(R.string.home_jump_placeholder),
                     errorHint = jumpError,
                 )
@@ -86,10 +87,12 @@ fun HomeFilterScreen(
                     spec, stringResource(R.string.home_jump_open),
                     onClick = {
                         val id = jumpInput.removePrefix("/t/").trimEnd('/').toLongOrNull()
-                        if (id != null && homeTopics().any { it.id == id }) {
-                            jumpError = null
-                            onJumpTopic(id)
-                        } else jumpError = notFound
+                        if (id == null || id <= 0) {
+                            jumpError = notFound
+                            return@SettingsJumpPageWidget
+                        }
+                        jumpError = null
+                        onJumpTopic(id)
                     },
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 )

@@ -1,11 +1,14 @@
 package com.hanhanawa.walnxdo.ui.component
 
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.wear.compose.material3.Dialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -56,5 +59,18 @@ fun rememberCustomDialog(composable: @Composable (dismiss: () -> Unit) -> Unit):
     }
     return remember {
         CustomDialogHandleImpl(visible, coroutineScope)
+    }
+}
+
+
+@Composable
+internal fun FullScreenDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Dialog(visible = visible, onDismissRequest = onDismissRequest, modifier = modifier) {
+        Background(content)
     }
 }

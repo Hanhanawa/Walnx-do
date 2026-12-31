@@ -114,22 +114,21 @@ internal class DialogExit(
     val modifier: Modifier,
     val isClosing: () -> Boolean,
     val confirm: () -> Unit,
-    val confirmNow: () -> Unit,
     val afterClose: (() -> Unit) -> Unit,
     val cancel: () -> Unit,
 )
 
 @Composable
-internal fun rememberDialogExit(onDismissRequest: () -> Unit, onConfirm: () -> Unit): DialogExit {
+internal fun rememberDialogExit(onDismissRequest: () -> Unit, onConfirm: () -> Unit = onDismissRequest): DialogExit {
     val opacity = remember { Animatable(1f) }
     val reduceMotion = LocalReduceMotion.current
     val motion = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    fun close(animate: Boolean, action: () -> Unit) {
+    fun close(action: () -> Unit) {
         if (closing) return
         closing = true
-        if (!animate || reduceMotion) return action()
+        if (reduceMotion) return action()
         scope.launch {
             opacity.animateTo(0f, motion)
             action()
@@ -142,14 +141,13 @@ internal fun rememberDialogExit(onDismissRequest: () -> Unit, onConfirm: () -> U
             scaleY = scaleX
         },
         isClosing = { closing },
-        confirm = { close(animate = true, onConfirm) },
-        confirmNow = { close(animate = false, onConfirm) },
+        confirm = { close(onConfirm) },
         afterClose = { action ->
-            close(animate = true) {
+            close {
                 onDismissRequest()
                 action()
             }
         },
-        cancel = { close(animate = false, onDismissRequest) },
+        cancel = { close(onDismissRequest) },
     )
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AlertDialogDefaults
@@ -28,6 +29,18 @@ fun dialogContentPadding(edgeButton: Boolean = false): PaddingValues {
         end = padding.calculateEndPadding(direction),
         top = AlertDialogDefaults.contentPadding().calculateTopPadding(),
         bottom = padding.calculateBottomPadding(),
+    )
+}
+
+@Composable
+internal fun dialogStackPadding(isScrollable: Boolean): PaddingValues {
+    val defaults = AlertDialogDefaults.buttonStackWithIconContentPadding(isScrollable)
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(
+        start = defaults.calculateStartPadding(direction),
+        top = AlertDialogDefaults.contentPadding().calculateTopPadding(),
+        end = defaults.calculateEndPadding(direction),
+        bottom = if (LocalConfiguration.current.isScreenRound) defaults.calculateBottomPadding() else 8.dp,
     )
 }
 
