@@ -145,7 +145,7 @@ fun ActionButton(
         icon = iconContent ?: icon?.let {
             {
                 if (isLoading) {
-                    LoadingIndicator(Modifier.size(ButtonDefaults.IconSize))
+                    LoadingIndicator()
                 } else {
                     Icon(
                         it,
@@ -171,8 +171,7 @@ fun BarLabel(
 ) {
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(containerColor)
+            .background(containerColor, shape)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         contentAlignment = contentAlignment,
         content = content,
@@ -185,7 +184,7 @@ fun Badge(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.tertiary,
     contentColor: Color = MaterialTheme.colorScheme.onTertiary,
-    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodySmall,
     horizontalPadding: Dp = 4.dp,
     verticalPadding: Dp = 0.dp,
     shape: Shape = ButtonDefaults.shape,

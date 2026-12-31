@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -51,7 +52,8 @@ fun <T : Any> WearHorizontalPager(
             flingBehavior = PagerScaffoldDefaults.snapWithSpringFlingBehavior(pagerState),
         ) { page ->
             AnimatedPage(pageIndex = page, pagerState = pagerState) {
-                content(pages[page])
+                val load = LocalPageLoad.current?.takeIf { page == pagerState.currentPage }
+                CompositionLocalProvider(LocalPageLoad provides load) { content(pages[page]) }
             }
         }
     }

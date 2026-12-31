@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -50,16 +49,15 @@ fun TransformingLazyColumnItemScope.InfoCard(
     }
     Column(
         modifier = Modifier
-            .graphicsLayer { transformation?.let { with(it) { applyContainerTransformation() } } }
-            .then(if (transformed) modifier.transformedHeight(this, transformationSpec) else modifier)
-            .fillMaxWidth()
-            .then(if (!transformed) Modifier.clip(shape) else Modifier)
-            .paint(painter, sizeToIntrinsics = false, contentScale = ContentScale.FillBounds)
             .graphicsLayer {
                 this.shape = shape
                 clip = true
-                transformation?.let { with(it) { applyContentTransformation() } }
+                transformation?.let { with(it) { applyContainerTransformation() } }
             }
+            .then(if (transformed) modifier.transformedHeight(this, transformationSpec) else modifier)
+            .fillMaxWidth()
+            .paint(painter, sizeToIntrinsics = false, contentScale = ContentScale.FillBounds)
+            .graphicsLayer { transformation?.let { with(it) { applyContentTransformation() } } }
             .padding(contentPadding),
         verticalArrangement = verticalArrangement,
         content = content,

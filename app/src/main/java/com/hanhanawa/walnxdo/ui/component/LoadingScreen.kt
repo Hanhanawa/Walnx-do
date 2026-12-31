@@ -9,14 +9,16 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -46,9 +49,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.LocalReduceMotion
+import androidx.wear.compose.foundation.LocalScreenIsActive
 import androidx.wear.compose.material3.ArcProgressIndicator
 import androidx.wear.compose.material3.ArcProgressIndicatorDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
@@ -57,6 +62,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -89,31 +95,44 @@ class WelcomeEntrance internal constructor(val finish: () -> Unit) {
 @Composable
 fun StartupHost(
     onboarding: Boolean,
+    ready: () -> Boolean = { true },
     content: @Composable (WelcomeEntrance?) -> Unit,
 ) {
     val reduced = LocalReduceMotion.current
-    var dismissed by rememberSaveable { mutableStateOf(reduced) }
-    val entrance = if (dismissed || reduced) null else remember { WelcomeEntrance { dismissed = true } }
+    val startedInWelcome = rememberSaveable { onboarding }
+    var dismissed by rememberSaveable(onboarding) { mutableStateOf(reduced && onboarding) }
+    val skipEntrance = reduced || (startedInWelcome && !onboarding)
+    val entrance = if (dismissed || skipEntrance) null else remember { WelcomeEntrance { dismissed = true } }
+    val startup = if (dismissed || onboarding) null else remember { PageLoad(initiallyWaiting = true) }
+    val waiting = startup != null && !ready()
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val home = if (onboarding || entrance == null) Modifier else Modifier.graphicsLayer {
-            alpha = entrance.homeAlpha.value
+        val home = when {
+            startup == null -> Modifier
+            entrance == null -> Modifier.clearAndSetSemantics { }
+            else -> Modifier.clearAndSetSemantics { }.graphicsLayer { alpha = entrance.homeAlpha.value }
         }
         Box(Modifier.fillMaxSize().then(home)) {
-            content(entrance.takeIf { onboarding })
+            CompositionLocalProvider(
+                LocalScreenIsActive provides (LocalScreenIsActive.current && !waiting),
+                LocalPageLoad provides startup,
+            ) {
+                content(entrance.takeIf { onboarding })
+            }
         }
         if (entrance != null) LoadingScreen(entrance, finishing = onboarding)
+        if (entrance == null && startup != null) PageLoadingOverlay()
     }
 
-    if (dismissed) return
-    LaunchedEffect(entrance) {
+    if (dismissed || waiting) return
+    LaunchedEffect(entrance, startup) {
+        startup?.awaitContent()
         if (entrance == null) {
             dismissed = true
             return@LaunchedEffect
         }
-        // Lay out the destination before fading out the loading screen.
-        withFrameNanos { }
         if (onboarding) {
+            withFrameNanos { }
             entrance.fillProgress.animateTo(1f, tween(LoadingFillMs, easing = EaseInOutSine))
             entrance.collapseProgress.animateTo(1f, tween(LoadingCollapseMs, easing = LinearEasing))
         }
@@ -131,13 +150,12 @@ fun StartupHost(
 
 // Shared by the loading and welcome screens to keep the logo in place.
 @Composable
-internal fun StartupBrand(iconDescription: String? = null) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+internal fun StartupBrand(modifier: Modifier = Modifier, iconDescription: String? = null) {
+    BoxWithConstraints(modifier) {
         val iconSize = (minOf(maxWidth, maxHeight) * 0.27f).coerceIn(48.dp, 72.dp)
         Column(
-            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(BrandBelowGap, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(BrandBelowGap),
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_launcher),
@@ -158,10 +176,13 @@ private fun LoadingScreen(entrance: WelcomeEntrance, finishing: Boolean) {
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .graphicsLayer { alpha = entrance.loadingAlpha.value }
-            .background(MaterialTheme.colorScheme.background),
+            .then(if (finishing) Modifier else Modifier.loadingSurface())
+            .background(if (finishing) Color.Transparent else MaterialTheme.colorScheme.background),
     ) {
-        TimeText()
-        StartupBrand()
+        if (!finishing) {
+            TimeText()
+            StartupBrand(Modifier.align(Alignment.Center))
+        }
         val round = LocalConfiguration.current.isScreenRound
         val side = minOf(maxWidth, maxHeight)
         StartupLoadingBar(
@@ -215,33 +236,31 @@ private fun StartupLoadingBar(
         label = "startup sweep",
     )
     val colors = ProgressIndicatorDefaults.colors()
-    Canvas(
+    Box(
         container.offset(y = side * LoadingBarCenterOffsetFraction)
             .width(side * LoadingBarWidthFraction)
             .padding(horizontal = 2.dp)
             .height(LinearProgressIndicatorDefaults.StrokeWidthSmall)
             .clip(CircleShape),
+        contentAlignment = Alignment.Center,
     ) {
-        fun segment(from: Float, to: Float, alpha: Float) {
-            if (from >= to) return
-            val length = (to - from) * size.width
-            val stroke = minOf(length, size.height)
-            drawLine(
-                brush = colors.indicatorBrush,
-                start = Offset(size.width * from + stroke / 2f, center.y),
-                end = Offset(size.width * to - stroke / 2f, center.y),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-                alpha = alpha,
+        if (elapsed != null) {
+            Spacer(Modifier.matchParentSize().alpha(1f - fill).background(colors.trackBrush))
+            Spacer(
+                Modifier.layout { measurable, constraints ->
+                    val time = elapsed.value
+                    val head = SweepEasing.transform((time / SweepTravelMs).coerceAtMost(1f))
+                    val tail = SweepEasing.transform(((time - SweepTailDelayMs) / SweepTravelMs).coerceIn(0f, 1f))
+                    val start = (tail * constraints.maxWidth).roundToInt()
+                    val length = (head * constraints.maxWidth).roundToInt() - start
+                    val height = minOf(length, constraints.maxHeight)
+                    val bar = measurable.measure(Constraints.fixed(length, height))
+                    layout(constraints.maxWidth, height) { bar.place(start, 0) }
+                }.alpha(1f - fill).background(colors.indicatorBrush, CircleShape),
             )
         }
-        if (fill < 1f) drawRect(colors.trackBrush, alpha = 1f - fill)
-        if (elapsed != null) {
-            val time = elapsed.value
-            val head = SweepEasing.transform((time / SweepTravelMs).coerceAtMost(1f))
-            val tail = SweepEasing.transform(((time - SweepTailDelayMs) / SweepTravelMs).coerceIn(0f, 1f))
-            segment(tail, head, 1f - fill)
+        if (span > 0f) {
+            Spacer(Modifier.fillMaxWidth(span).fillMaxHeight().background(colors.indicatorBrush, CircleShape))
         }
-        if (span > 0f) segment((1f - span) / 2f, (1f + span) / 2f, 1f)
     }
 }

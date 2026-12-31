@@ -3,26 +3,19 @@ package com.hanhanawa.walnxdo.ui.component
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnFirstLayoutItemProvider
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnFirstLayoutItemProvider.ItemEdge
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnFirstLayoutItemProvider.ItemInfo
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberOverscrollEffect
@@ -30,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -58,8 +53,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -71,7 +68,6 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -110,6 +106,7 @@ fun screenContentWidth(): Dp =
     currentViewportSize().width * screenContentWidthFraction()
 
 val LocalListFocus = compositionLocalOf<FocusRequester?> { null }
+internal val LocalScreenListState = compositionLocalOf<TransformingLazyColumnState?> { null }
 
 // Anchor the card's bottom edge while its content collapses.
 internal class PostResizeAnchor(private val state: TransformingLazyColumnState) :
@@ -156,7 +153,6 @@ fun ScreenList(
     isRefreshing: Boolean = false,
     isBusy: Boolean = false,
     onBack: (() -> Unit)? = null,
-    tonalFooter: Boolean = false,
     onConfirm: (() -> Unit)? = null,
     confirmLabel: String? = null,
     confirmIcon: ImageVector = Icons.Rounded.Check,
@@ -177,9 +173,11 @@ fun ScreenList(
     timeText: (@Composable () -> Unit)? = null,
     pageTitle: String? = null,
     contentModifier: Modifier = Modifier,
-    subPageTitle: String? = LocalSubPageTitle.current,
+    subPageTitle: String? = null,
     listContentPadding: ((PaddingValues) -> PaddingValues)? = null,
     edgeButtonSpacing: Dp = ScreenScaffoldDefaults.EdgeButtonSpacing,
+    onEndReached: (() -> Unit)? = null,
+    endIndex: Int? = null,
     content: TransformingLazyColumnScope.(TransformationSpec) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -198,6 +196,8 @@ fun ScreenList(
     val pullProgress = remember { mutableFloatStateOf(0f) }
     val reduceMotion = LocalReduceMotion.current
     val screenActive = LocalScreenIsActive.current
+    AwaitPageResource(isLoading && screenActive, page = true)
+    val awaitingContent = LocalPageLoad.current?.waiting == true
     val panelHosted = LocalPanelHosted.current
     var viewportHeight by remember { mutableFloatStateOf(1f) }
     var openingPanel by remember { mutableStateOf(false) }
@@ -280,7 +280,7 @@ fun ScreenList(
             hintOwner,
             available = onOpenPanel != null && hasOperationsPanel && onClosePanel == null,
             atTop = atTop,
-            busy = isBusy || closingPanel || closePanelRequested,
+            busy = isLoading || isBusy || closingPanel || closePanelRequested,
             active = hintPageActive && screenActive && !panelHosted,
             title = subPageTitle ?: pageTitle,
         )
@@ -324,7 +324,6 @@ fun ScreenList(
         },
         onPullEnd = { draggingPanel = false },
     )
-    val loadingDescription = stringResource(R.string.wear_loading)
     val hasFooterButton = !isLoading && showEdgeButton && onClosePanel == null && (onBack != null || onConfirm != null || backToTop)
     val footerEnabled = when {
         onConfirm != null -> confirmEnabled
@@ -392,9 +391,7 @@ fun ScreenList(
             ),
         )
         if (isLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                LoadingIndicator(Modifier.semantics { contentDescription = loadingDescription })
-            }
+            if (!awaitingContent) CenteredLoading()
         } else {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -409,7 +406,11 @@ fun ScreenList(
             ) {
                 val listFocus = remember { FocusRequester() }
                 val resizeAnchor = remember(listState) { PostResizeAnchor(listState) }
-                CompositionLocalProvider(LocalListFocus provides listFocus, LocalPostResize provides resizeAnchor) {
+                CompositionLocalProvider(
+                    LocalListFocus provides listFocus,
+                    LocalScreenListState provides listState,
+                    LocalPostResize provides resizeAnchor,
+                ) {
                     TransformingLazyColumn(
                         modifier = Modifier.fillMaxSize().clipToBounds().focusRequester(listFocus).then(contentModifier),
                         state = listState,
@@ -420,15 +421,14 @@ fun ScreenList(
                         rotaryScrollableBehavior = rotaryBehavior,
                     ) {
                         if (pageTitle != null) {
-                            item { PageHeader(transformationSpec, pageTitle) }
+                            item(contentType = "page-header") { PageHeader(transformationSpec, pageTitle) }
                         }
                         content(transformationSpec)
                         if (!configuration.isScreenRound && hasFooterButton) {
-                            item {
+                            item(contentType = "page-footer") {
                                 PageFooterButton(
                                     onClick = onFooterClick,
                                     enabled = footerEnabled,
-                                    tonal = tonalFooter,
                                     icon = footerIcon,
                                     contentDescription = if (onConfirm != null) confirmLabel ?: footerDescription else footerDescription,
                                     label = confirmLabel.takeIf { onConfirm != null },
@@ -437,25 +437,7 @@ fun ScreenList(
                         }
                     }
                 }
-                AnimatedVisibility(
-                    visible = isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding()),
-                    enter = slideInVertically(
-                        animationSpec = if (reduceMotion) snap() else tween(180),
-                        initialOffsetY = { with(density) { -16.dp.roundToPx() } },
-                    ) + fadeIn(animationSpec = if (reduceMotion) snap() else tween(180)) +
-                        scaleIn(animationSpec = if (reduceMotion) snap() else tween(180), initialScale = 0.9f),
-                    exit = slideOutVertically(
-                        animationSpec = if (reduceMotion) snap() else tween(180),
-                        targetOffsetY = { with(density) { -16.dp.roundToPx() } },
-                    ) + fadeOut(animationSpec = if (reduceMotion) snap() else tween(180)) +
-                        scaleOut(animationSpec = if (reduceMotion) snap() else tween(180), targetScale = 0.9f),
-                ) {
-                    LoadingIndicator(
-                        Modifier.semantics { contentDescription = loadingDescription },
-                        contained = true,
-                    )
-                }
+                RefreshIndicator(isRefreshing, contentPadding.calculateTopPadding() + 8.dp)
             }
         }
     }
@@ -466,8 +448,14 @@ fun ScreenList(
             scaleY = pageScale
         }
     }
+    // The clock and round edge button can scroll the same list.
     Box(
-        modifier.fillMaxSize().then(gestureModifier).onSizeChanged { viewportHeight = it.height.toFloat().coerceAtLeast(1f) },
+        modifier.fillMaxSize().then(gestureModifier)
+            .paginate(
+                listState, onEndReached.takeUnless { isLoading || awaitingContent || isBusy }, endIndex,
+                squareFooter = !configuration.isScreenRound && hasFooterButton,
+            )
+            .onSizeChanged { viewportHeight = it.height.toFloat().coerceAtLeast(1f) },
     ) {
         if (configuration.isScreenRound && hasFooterButton) {
             ScreenScaffold(
@@ -479,7 +467,6 @@ fun ScreenList(
                 edgeButton = {
                     EdgeButton(
                         enabled = footerEnabled,
-                        colors = if (tonalFooter) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
                         onClick = onFooterClick,
                         modifier = Modifier.scrollable(
                             listState,
@@ -501,10 +488,45 @@ fun ScreenList(
                 scrollState = listState,
                 modifier = pageModifier,
                 timeText = screenTimeText,
-                scrollIndicator = { if (!LocalScrollCaptureInProgress.current) ScrollIndicator(listState) },
+                scrollIndicator = { if (!isLoading && !LocalScrollCaptureInProgress.current) ScrollIndicator(listState) },
             ) { listContent(it) }
         }
     }
+}
+
+@Composable
+internal fun BoxScope.RefreshIndicator(visible: Boolean, topPadding: Dp) {
+    if (!LocalScreenIsActive.current || LocalPanelHosted.current) return
+    val state = remember { PullToRefreshState() }
+    if (!visible && !state.isAnimating && state.distanceFraction == 0f) return
+
+    val reduceMotion = LocalReduceMotion.current
+    val description = stringResource(R.string.wear_loading)
+    LaunchedEffect(visible, reduceMotion) {
+        when {
+            reduceMotion -> state.snapTo(if (visible) 1f else 0f)
+            visible -> state.animateToThreshold()
+            else -> state.animateToHidden()
+        }
+    }
+    // Only mount the indicator. The pull gesture belongs to the operations menu.
+    PullToRefreshDefaults.Indicator(
+        state = state,
+        isRefreshing = visible,
+        modifier = Modifier.align(Alignment.TopCenter)
+            .padding(top = topPadding)
+            // Bound Material's unbounded clip inside circular Wear pages.
+            .clipToBounds()
+            .clearAndSetSemantics {
+                if (visible) {
+                    contentDescription = description
+                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                }
+            },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.primary,
+        maxDistance = 40.dp, // The indicator height, measured below TimeText.
+    )
 }
 
 @Composable
