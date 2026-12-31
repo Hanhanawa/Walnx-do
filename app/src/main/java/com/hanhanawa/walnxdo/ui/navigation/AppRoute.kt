@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.navigation
 
+import com.hanhanawa.walnxdo.model.ChatWindow
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
@@ -66,13 +67,16 @@ sealed interface AppRoute : NavKey {
     data object DataStorage : AppRoute
 
     @Serializable
+    data object CrashReport : AppRoute
+
+    @Serializable
     data object AccountSecurity : AppRoute
 
     @Serializable
     data object Login : AppRoute
 
     @Serializable
-    data class Browser(val url: String) : AppRoute
+    data class Browser(val url: String, val verification: Boolean = false) : AppRoute
 
     @Serializable
     data object About : AppRoute
@@ -108,6 +112,7 @@ sealed interface AppRoute : NavKey {
         val search: String? = null,
         val postId: Long? = null,
         val headingIndex: Int? = null,
+        val floor: Int? = null,
     ) : AppRoute
 
     @Serializable
@@ -162,7 +167,6 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data class PostActions(val topicId: Long, val postId: Long = 0L) : AppRoute
 
-
     @Serializable
     data class CodeViewer(val topicId: Long) : AppRoute
 
@@ -185,8 +189,7 @@ sealed interface AppRoute : NavKey {
     data class Messages(val mode: String) : AppRoute
 
     @Serializable
-    data class Chat(val threadId: Long) : AppRoute
-
-    @Serializable
-    data object ReadingSettings : AppRoute
+    data class Chat(val window: ChatWindow) : AppRoute {
+        constructor(channelId: Long) : this(ChatWindow(channelId))
+    }
 }

@@ -25,12 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.ui.component.Chip
-import com.hanhanawa.walnxdo.ui.component.ChipEmphasis
 import com.hanhanawa.walnxdo.ui.component.DialogIcon
 import com.hanhanawa.walnxdo.ui.component.NoticeDialog
 import com.hanhanawa.walnxdo.ui.component.PackageIcon
 import com.hanhanawa.walnxdo.ui.component.ScaledItem
+import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.navigation.LocalWebLinks
 import com.hanhanawa.walnxdo.ui.component.appVersionLabel
@@ -93,21 +92,18 @@ fun AboutScreen(
                     Text(
                         appName,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.W700,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         versionLabel,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.secondary,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         Build.MODEL,
                         modifier = Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -115,7 +111,7 @@ fun AboutScreen(
         }
         groupGap("identity-gap")
         item(key = "app-update") {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.settings_update),
                 icon = Icons.Rounded.Update,
@@ -123,7 +119,7 @@ fun AboutScreen(
             )
         }
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_icon_copyright),
                 icon = Icons.Rounded.Copyright,
@@ -131,48 +127,46 @@ fun AboutScreen(
             )
         }
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_get_source_code),
-                secondaryLabel = stringResource(R.string.about_get_source_code_detail),
+                description = stringResource(R.string.about_get_source_code_detail),
                 icon = Icons.Rounded.Code,
                 onClick = { openLink(projectUrl) },
             )
         }
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_join_community),
-                secondaryLabel = stringResource(R.string.about_join_community_detail),
+                description = stringResource(R.string.about_join_community_detail),
                 icon = Icons.Rounded.Group,
                 onClick = { openLink(communityUrl) },
             )
         }
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_open_source_license),
-                secondaryLabel = licenseDetail,
+                description = licenseDetail,
                 icon = Icons.Rounded.Copyright,
                 onClick = onOpenLicenses,
             )
         }
         groupGap("support-gap")
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_support_title),
                 icon = Icons.Rounded.VolunteerActivism,
-                emphasis = ChipEmphasis.MEDIUM,
                 onClick = { openLink(supportUrl) },
             )
         }
         item {
-            Chip(
+            SettingsJumpPageWidget(
                 spec,
                 stringResource(R.string.about_learn_linuxdo),
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
-                emphasis = ChipEmphasis.MEDIUM,
                 onClick = { openLink(learnUrl) },
             )
         }

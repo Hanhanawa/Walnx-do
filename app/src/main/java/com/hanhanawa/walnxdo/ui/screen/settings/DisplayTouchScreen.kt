@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Square
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.runtime.Composable
@@ -123,6 +124,14 @@ fun DisplayTouchScreen(onBack: (() -> Unit)? = null) = SubNavigation { page, ope
                     secondaryLabel = context.getString(R.string.immersive_time_desc),
                 )
             }
+            item(key = "marquee") {
+                SettingsSwitchWidget(
+                    spec, context.getString(R.string.settings_text_marquee),
+                    checked = AppPreferences.marqueeEnabled,
+                    onCheckedChange = AppPreferences::changeMarquee,
+                    icon = Icons.Rounded.SwapHoriz,
+                )
+            }
             item {
                 val preset = AnimationSpeed.entries.minBy { kotlin.math.abs(it.multiplier - AppPreferences.animationSpeed) }
                 SliderCard(
@@ -208,7 +217,7 @@ fun DisplayTouchScreen(onBack: (() -> Unit)? = null) = SubNavigation { page, ope
                     checked = checked,
                     onCheckedChange = { value ->
                         when (key) {
-                            "haptics" -> AppPreferences.longPressHaptics = value
+                            "haptics" -> AppPreferences.changeLongPressHaptics(value)
                             "keep_on" -> AppPreferences.keepScreenOn = value
                             "block_back" -> AppPreferences.blockBackKey = value
                             else -> AppPreferences.disableSwipeBack = value

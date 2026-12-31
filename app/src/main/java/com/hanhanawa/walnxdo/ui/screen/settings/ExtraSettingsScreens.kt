@@ -1,25 +1,18 @@
 package com.hanhanawa.walnxdo.ui.screen.settings
 
-import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.PersonOff
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.ClearAll
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,11 +30,9 @@ import com.hanhanawa.walnxdo.ui.component.ModuleSwipeActions
 import com.hanhanawa.walnxdo.ui.component.OperationList
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.SearchPage
-import com.hanhanawa.walnxdo.ui.component.SectionHeader
 import com.hanhanawa.walnxdo.ui.component.UserAvatar
 import com.hanhanawa.walnxdo.ui.component.groupGap
 import com.hanhanawa.walnxdo.ui.component.rememberAppContext
-import com.hanhanawa.walnxdo.ui.component.settings.ChoicePage
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsSwitchWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsTextFieldWidget
@@ -49,236 +40,6 @@ import com.hanhanawa.walnxdo.ui.component.settings.lazySegmentedColumn
 import com.hanhanawa.walnxdo.ui.navigation.PageBackHandler
 import com.hanhanawa.walnxdo.ui.navigation.SubNavigation
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
-import com.hanhanawa.walnxdo.ui.state.PrefValues
-
-@Composable
-fun ReadingSettingsScreen(onBack: () -> Unit) = SubNavigation { page, open, back ->
-    val context = rememberAppContext()
-    var reset by rememberSaveable { mutableStateOf(false) }
-    ConfirmDialog(
-        visible = reset,
-        title = context.getString(R.string.settings_reset_reading),
-        message = context.getString(R.string.settings_reset_read_confirm),
-        onDismiss = { reset = false },
-        onConfirm = { AppPreferences.resetReading(); reset = false },
-    )
-    if (page == "density") {
-        ChoicePage(
-            title = context.getString(R.string.settings_content_density),
-            choices = listOf(
-                PrefValues.DensityCompact to context.getString(R.string.pref_compact),
-                PrefValues.DensityComfort to context.getString(R.string.pref_comfort),
-                PrefValues.DensityLoose to context.getString(R.string.pref_loose),
-            ),
-            selected = AppPreferences.contentDensity,
-            onBack = back,
-            onChoose = { AppPreferences.contentDensity = it; back() },
-        )
-        return@SubNavigation
-    }
-    if (page == "quote") {
-        ChoicePage(
-            title = context.getString(R.string.settings_quote_style),
-            choices = listOf(
-                PrefValues.QuoteLine to context.getString(R.string.pref_quote_line),
-                PrefValues.QuoteCard to context.getString(R.string.pref_quote_card),
-            ),
-            selected = AppPreferences.quoteStyle,
-            onBack = back,
-            onChoose = { AppPreferences.quoteStyle = it; back() },
-        )
-        return@SubNavigation
-    }
-    when (page) {
-        "fontSize" -> ChoicePage(
-            title = context.getString(R.string.settings_font_size),
-            choices = listOf(
-                PrefValues.FontSmall to context.getString(R.string.pref_small),
-                PrefValues.FontStandard to context.getString(R.string.pref_standard),
-                PrefValues.FontLarge to context.getString(R.string.pref_large),
-                PrefValues.FontExtraLarge to context.getString(R.string.pref_xlarge),
-            ),
-            selected = AppPreferences.fontSize,
-            onBack = back,
-            onChoose = { AppPreferences.fontSize = it; back() },
-        )
-        "lineHeight" -> ChoicePage(
-            title = context.getString(R.string.settings_line_height),
-            choices = listOf(
-                PrefValues.LineCompact to context.getString(R.string.pref_compact),
-                PrefValues.LineComfort to context.getString(R.string.pref_comfort),
-                PrefValues.LineLoose to context.getString(R.string.pref_loose),
-            ),
-            selected = AppPreferences.lineHeight,
-            onBack = back,
-            onChoose = { AppPreferences.lineHeight = it; back() },
-        )
-        "contentWidth" -> ChoicePage(
-            title = context.getString(R.string.settings_content_width),
-            choices = listOf(
-                PrefValues.WidthAdaptive to context.getString(R.string.pref_width_adaptive_screen),
-                PrefValues.WidthNarrow to context.getString(R.string.pref_width_narrow_long),
-                PrefValues.WidthFull to context.getString(R.string.pref_width_full),
-            ),
-            selected = AppPreferences.contentWidth,
-            onBack = back,
-            onChoose = { AppPreferences.contentWidth = it; back() },
-        )
-        "codeStyle" -> ChoicePage(
-            title = context.getString(R.string.settings_code_style),
-            choices = listOf(
-                PrefValues.CodeWrap to context.getString(R.string.pref_code_wrap),
-                PrefValues.CodeScroll to context.getString(R.string.pref_code_scroll),
-                PrefValues.CodeFold to context.getString(R.string.pref_code_fold),
-            ),
-            selected = AppPreferences.codeStyle,
-            onBack = back,
-            onChoose = { AppPreferences.codeStyle = it; back() },
-        )
-        "longPostLines" -> ChoicePage(
-            title = context.getString(R.string.settings_long_post_lines),
-            choices = listOf(
-                "5" to context.getString(R.string.settings_lines_5),
-                "8" to context.getString(R.string.settings_lines_8),
-                "12" to context.getString(R.string.settings_lines_12),
-                "16" to context.getString(R.string.settings_lines_16),
-            ),
-            selected = AppPreferences.longPostLines.toString(),
-            onBack = back,
-            onChoose = { AppPreferences.longPostLines = it.toIntOrNull() ?: 5; back() },
-        )
-        "codeFoldLines" -> ChoicePage(
-            title = context.getString(R.string.settings_code_fold_lines),
-            choices = listOf(
-                "8" to context.getString(R.string.settings_lines_8),
-                "12" to context.getString(R.string.settings_lines_12),
-                "20" to context.getString(R.string.settings_lines_20),
-            ),
-            selected = AppPreferences.codeFoldLines.toString(),
-            onBack = back,
-            onChoose = { AppPreferences.codeFoldLines = it.toIntOrNull() ?: 12; back() },
-        )
-        else -> ScreenList(pageTitle = context.getString(R.string.settings_reading_title), onBack = onBack) { spec ->
-            item(key = "typography") { SectionHeader(spec, context.getString(R.string.settings_read_typography)) }
-            lazySegmentedColumn(
-                listOf(
-                    Triple(context.getString(R.string.settings_summary_font, context.fontSizeLabel(AppPreferences.fontSize)), Icons.Rounded.FormatSize) { open("fontSize") },
-                    Triple(context.getString(R.string.settings_summary_line_spacing, context.lineHeightLabel(AppPreferences.lineHeight)), Icons.AutoMirrored.Rounded.Article) { open("lineHeight") },
-                    Triple(context.getString(R.string.settings_summary_content_width, context.contentWidthLabel(AppPreferences.contentWidth)), Icons.Rounded.Visibility) { open("contentWidth") },
-                    Triple(context.getString(R.string.settings_summary_density, context.densityLabel(AppPreferences.contentDensity)), Icons.Rounded.ViewAgenda) { open("density") },
-                    Triple(context.getString(R.string.settings_summary_quote_style, context.quoteStyleLabel(AppPreferences.quoteStyle)), Icons.AutoMirrored.Rounded.Article) { open("quote") },
-                ),
-                { it.first },
-            ) { (label, icon, onClick) ->
-                SettingsJumpPageWidget(spec = spec, title = label, onClick = onClick, icon = icon)
-            }
-            item(key = "content") { SectionHeader(spec, context.getString(R.string.settings_read_content)) }
-            item(key = "showAvatars") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_avatars),
-                    checked = AppPreferences.showAvatars,
-                    onCheckedChange = { AppPreferences.showAvatars = it },
-                    icon = Icons.Rounded.Person,
-                )
-            }
-            item(key = "showUserTitle") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_user_title),
-                    checked = AppPreferences.showUserTitle,
-                    onCheckedChange = { AppPreferences.showUserTitle = it },
-                    icon = Icons.Rounded.Badge,
-                )
-            }
-            item(key = "showBadges") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_badges),
-                    checked = AppPreferences.showBadges,
-                    onCheckedChange = { AppPreferences.showBadges = it },
-                    icon = Icons.Rounded.Verified,
-                )
-            }
-            item(key = "statusPrompt") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_filter_status_prompt),
-                    checked = AppPreferences.statusPrompt,
-                    onCheckedChange = { AppPreferences.statusPrompt = it },
-                    icon = Icons.Rounded.Notifications,
-                    secondaryLabel = stringResource(R.string.settings_local_only),
-                )
-            }
-            item(key = "showImages") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_images),
-                    checked = AppPreferences.showImages,
-                    onCheckedChange = { AppPreferences.showImages = it },
-                    icon = Icons.Rounded.Image,
-                )
-            }
-            item(key = "showSignature") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_signature),
-                    checked = AppPreferences.showSignature,
-                    onCheckedChange = { AppPreferences.showSignature = it },
-                    icon = Icons.Rounded.Edit,
-                )
-            }
-            item(key = "showPostActions") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_show_post_actions),
-                    checked = AppPreferences.showPostActions,
-                    onCheckedChange = { AppPreferences.showPostActions = it },
-                    icon = Icons.Rounded.TouchApp,
-                )
-            }
-            item(key = "fold") { SectionHeader(spec, context.getString(R.string.settings_read_fold)) }
-            item(key = "collapseLongPosts") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_collapse_long),
-                    checked = AppPreferences.collapseLongPosts,
-                    onCheckedChange = { AppPreferences.collapseLongPosts = it },
-                    icon = Icons.AutoMirrored.Rounded.Article,
-                )
-            }
-            if (AppPreferences.collapseLongPosts) {
-                item(key = "post-lines") {
-                    SettingsJumpPageWidget(
-                        spec, context.getString(R.string.settings_summary_long_post_lines, AppPreferences.longPostLines),
-                        onClick = { open("longPostLines") }, icon = Icons.Rounded.FormatSize,
-                    )
-                }
-            }
-            item(key = "code-style") {
-                SettingsJumpPageWidget(
-                    spec, context.getString(R.string.settings_summary_code_style, context.codeStyleLabel(AppPreferences.codeStyle)),
-                    onClick = { open("codeStyle") }, icon = Icons.Rounded.Code,
-                )
-            }
-            item(key = "foldCode") {
-                SettingsSwitchWidget(
-                    spec, stringResource(R.string.settings_fold_code),
-                    checked = AppPreferences.foldCode,
-                    onCheckedChange = { AppPreferences.foldCode = it },
-                    icon = Icons.Rounded.Code,
-                )
-            }
-            if (AppPreferences.foldCode) {
-                item(key = "code-lines") {
-                    SettingsJumpPageWidget(
-                        spec, context.getString(R.string.settings_summary_code_fold_lines, AppPreferences.codeFoldLines),
-                        onClick = { open("codeFoldLines") }, icon = Icons.Rounded.FormatSize,
-                    )
-                }
-            }
-            groupGap("reset-gap")
-            item(key = "reset-reading") {
-                SettingsJumpPageWidget(
-                    spec, context.getString(R.string.settings_reset_reading),
-                    onClick = { reset = true }, icon = Icons.Rounded.Refresh,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 fun ContentFilterScreen(onBack: () -> Unit) = SubNavigation { page, open, back ->
@@ -293,8 +54,8 @@ fun ContentFilterScreen(onBack: () -> Unit) = SubNavigation { page, open, back -
             }
             item {
                 SettingsJumpPageWidget(
-                    spec, stringResource(R.string.settings_filter_blocked_summary, AppPreferences.blockedUsers.size),
-                    onClick = { open("users") }, icon = Icons.Rounded.Person,
+                    spec, stringResource(R.string.settings_filter_blocked_summary, AppPreferences.blockedUsers.size + AppPreferences.ignoredUsers.size),
+                    onClick = { open("users") }, icon = Icons.Rounded.Block,
                 )
             }
             item(key = "filterReplies") {
@@ -302,7 +63,7 @@ fun ContentFilterScreen(onBack: () -> Unit) = SubNavigation { page, open, back -
                     spec, stringResource(R.string.settings_filter_replies),
                     checked = AppPreferences.filterReplies,
                     onCheckedChange = { AppPreferences.filterReplies = it },
-                    icon = Icons.AutoMirrored.Rounded.Article,
+                    icon = Icons.AutoMirrored.Rounded.Reply,
                 )
             }
             item(key = "showFilterPrompt") {
@@ -320,6 +81,7 @@ fun ContentFilterScreen(onBack: () -> Unit) = SubNavigation { page, open, back -
 @Composable
 private fun FilterRules(users: Boolean, onBack: () -> Unit) {
     val context = rememberAppContext()
+    val writer = LocalForumActions.current
     val rules = if (users) AppPreferences.blockedUsers else AppPreferences.keywords
     val title = stringResource(if (users) R.string.settings_blocked_users_title else R.string.settings_keywords_title)
     val fieldName = stringResource(if (users) R.string.rule_user else R.string.rule_word)
@@ -330,15 +92,17 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
     var query by rememberSaveable(users) { mutableStateOf("") }
     var original by rememberSaveable(users) { mutableStateOf<String?>(null) }
     var pendingDelete by rememberSaveable(users) { mutableStateOf<String?>(null) }
+    var deleteForumRule by rememberSaveable(users) { mutableStateOf(false) }
     var clearAll by rememberSaveable(users) { mutableStateOf(false) }
     val listState = rememberTransformingLazyColumnState()
+    val ignored = AppPreferences.ignoredUsers.filter { users && it.contains(query, ignoreCase = true) }
     val visibleRules = rules.filter { it.contains(query, ignoreCase = true) }
     fun normalize(value: String) = if (users) value.trim().trimStart('@').trim() else value.trim()
     SubNavigation { page, open, back ->
         if (page == "search") {
             SearchPage(
-                title = searchTitle, history = emptyList(), initialQuery = query,
-                onBack = back, onSearch = { query = normalize(it); back() }, onRemoveHistory = {},
+                title = searchTitle, initialQuery = query,
+                onBack = back, onSearch = { query = normalize(it); back() },
             )
             return@SubNavigation
         }
@@ -353,6 +117,7 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
                 value.isEmpty() -> if (users) R.string.settings_filter_user_empty else R.string.settings_filter_keyword_empty
                 users && value.any { it.isWhitespace() || it == '@' } -> R.string.rule_invalid_name
                 rules.any { it != old && it.equals(value, ignoreCase = true) } -> R.string.rule_duplicate
+                users && AppPreferences.ignoredUsers.any { it.equals(value, true) } -> R.string.rule_duplicate
                 else -> null
             }
             val valid = error == null && value != old && (old == null || old in rules)
@@ -372,8 +137,7 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
                         if (old == null) {
                             if (users) AppPreferences.addBlockedUser(value) else AppPreferences.addKeyword(value)
                         } else {
-                            val index = rules.indexOf(old)
-                            if (index >= 0) rules[index] = value
+                            AppPreferences.editRules(users) { this[indexOf(old)] = value }
                         }
                         if (!value.contains(query, ignoreCase = true)) query = ""
                         back()
@@ -423,7 +187,17 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
                     )
                 }
             }
-            if (visibleRules.isEmpty()) {
+            if (ignored.isNotEmpty()) {
+                groupGap("forum-ignored")
+                lazySegmentedColumn(ignored, { "ignored-$it" }) { name ->
+                    SettingsJumpPageWidget(
+                        spec, "@$name", onClick = { deleteForumRule = true; pendingDelete = name },
+                        icon = Icons.Rounded.PersonOff,
+                        enabled = writer.writable, description = stringResource(R.string.forum_ignored),
+                    )
+                }
+            }
+            if (visibleRules.isEmpty() && ignored.isEmpty()) {
                 item(key = "rule-empty") {
                     val message = when {
                         query.isNotBlank() -> R.string.rule_no_match
@@ -434,19 +208,21 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
                         if (query.isBlank()) R.string.rule_hint else R.string.list_filter_empty_hint,
                     ))
                 }
-            } else {
+            }
+            if (visibleRules.isNotEmpty()) {
                 groupGap("rules-gap")
                 lazySegmentedColumn(visibleRules, { "rule-$it" }) { entry ->
                     ModuleSwipeActions(
                         spec, scrolling = listState.isScrollInProgress,
                         primary = IconAction(
                             Icons.Rounded.Delete, stringResource(R.string.delete),
-                            onClick = { pendingDelete = entry }, destructive = true,
+                            onClick = { deleteForumRule = false; pendingDelete = entry }, destructive = true,
                         ),
                     ) {
                         SettingsJumpPageWidget(
                             spec, if (users) "@$entry" else entry, transformed = false,
-                            iconContent = if (users && AppPreferences.showAvatars) ({ UserAvatar(entry) }) else null,
+                            icon = if (users) null else Icons.Rounded.TextFields,
+                            iconContent = if (users) ({ UserAvatar(entry) }) else null,
                             onClick = { original = entry; open("edit") },
                         )
                     }
@@ -458,12 +234,17 @@ private fun FilterRules(users: Boolean, onBack: () -> Unit) {
         ConfirmDialog(
             visible = true, title = stringResource(R.string.rule_delete_title), destructive = true,
             message = stringResource(R.string.rule_delete_message, title, entry),
-            onDismiss = { pendingDelete = null }, onConfirm = { rules.remove(entry); pendingDelete = null },
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                if (deleteForumRule) return@ConfirmDialog writer.setForumIgnored(entry, ignored = false)
+                AppPreferences.editRules(users) { remove(entry) }
+            },
         )
     }
     ConfirmDialog(
         visible = clearAll, title = stringResource(R.string.rule_clear_title, title), destructive = true,
         message = stringResource(R.string.rule_clear_message, rules.size), onDismiss = { clearAll = false },
-        onConfirm = { rules.clear(); query = ""; clearAll = false },
+        onConfirm = { AppPreferences.editRules(users) { clear() }; query = ""; clearAll = false },
     )
 }

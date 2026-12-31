@@ -1,14 +1,19 @@
 package com.hanhanawa.walnxdo.ui.screen.settings
 
-import androidx.core.graphics.toColorInt
 import android.graphics.Color as AndroidColor
 import android.os.Build
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -18,7 +23,6 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,21 +32,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
+import androidx.wear.compose.foundation.LocalReduceMotion
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScrollProgress
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconToggleButton
 import androidx.wear.compose.material3.IconToggleButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.lazy.TransformationSpec
+import androidx.wear.compose.material3.lazy.TransformedContainerPainterScope
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.SectionHeader
 import com.hanhanawa.walnxdo.ui.component.SliderCard
-import com.hanhanawa.walnxdo.ui.component.screenContentWidth
 import com.hanhanawa.walnxdo.ui.component.settings.ChoicePage
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsSwitchWidget
@@ -55,10 +75,11 @@ import com.hanhanawa.walnxdo.ui.theme.coerceCompatibleWith
 import com.hanhanawa.walnxdo.ui.theme.colorSpecLabel
 import com.hanhanawa.walnxdo.ui.theme.paletteLabel
 import com.hanhanawa.walnxdo.ui.theme.supportedColorSpecs
-import com.hanhanawa.walnxdo.ui.theme.themeSwatches
+import com.hanhanawa.walnxdo.ui.theme.themeSeedColor
 import com.materialkolor.dynamiccolor.ColorSpec
 import kotlin.math.roundToInt
 
+// Color page and transitions adapted from BakaSU Wear DisplayPages.kt (Hanhan_awa, 2026/10/1).
 private fun Int.toHex(): String = "#%06X".format(this and 0xFFFFFF)
 
 private fun Int.toColorHsv(): FloatArray = FloatArray(3).also { AndroidColor.colorToHSV(this, it) }
@@ -72,108 +93,195 @@ fun ThemeSettingsScreen(
     onOpenCustomColor: () -> Unit,
     onBack: (() -> Unit)? = null,
 ) {
-    val swatches = themeSwatches
-    val columns = (screenContentWidth() / 48.dp).toInt().coerceIn(1, 3)
-    val style = settings.compatiblePaletteStyle
-    val hex = settings.seedColor.toHex()
-    ScreenList(pageTitle = stringResource(R.string.theme_settings_title), onBack = onBack) { spec ->
-        item {
-            SettingsSwitchWidget(
-                transformationSpec = spec,
-                label = stringResource(R.string.theme_dynamic_color),
-                checked = settings.dynamicColor,
-                onCheckedChange = { enabled ->
-                    onSettingsChanged(settings.copy(dynamicColor = enabled))
-                },
-                icon = Icons.Rounded.Palette,
-            )
-        }
-        lazySegmentedColumn(listOf("Palette", "ColorSpec"), { it }) { selection ->
-            if (selection == "Palette") {
-                SettingsJumpPageWidget(
-                    spec,
-                    stringResource(R.string.theme_palette_style),
-                    onClick = onOpenPalette,
-                    icon = Icons.Rounded.Palette,
-                    description = paletteLabel(style),
-                )
-            } else {
-                SettingsJumpPageWidget(
-                    spec,
-                    stringResource(R.string.theme_color_spec),
-                    onClick = onOpenColorSpec,
-                    icon = Icons.Rounded.Tune,
-                    description = colorSpecLabel(settings.colorSpec),
-                )
+    val resources = LocalResources.current
+    val swatches = remember(resources) {
+        resources.obtainTypedArray(R.array.wear_theme_swatches).run {
+            try {
+                List(length()) { getColor(it, 0) }
+            } finally {
+                recycle()
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    }
+    val round = LocalConfiguration.current.isScreenRound
+    val manualColorExpansion = colorExpansion(settings.dynamicColor)
+    val hex = themeSeedColor(settings).toHex()
+    Box(Modifier.fillMaxSize()) {
+        val columns = 3
+        ScreenList(pageTitle = stringResource(R.string.theme_settings_title), onBack = onBack, itemSpacing = 0.dp) { spec ->
             item {
-                SettingsSwitchWidget(
-                    transformationSpec = spec,
-                    label = stringResource(R.string.theme_high_contrast),
-                    secondaryLabel = stringResource(R.string.theme_high_contrast_desc),
-                    checked = settings.highContrast,
-                    onCheckedChange = { enabled ->
-                        onSettingsChanged(settings.copy(highContrast = enabled))
-                    },
-                    icon = Icons.Rounded.Contrast,
-                )
+                ColorPageItem(spec) { itemSpec ->
+                    SettingsSwitchWidget(
+                        itemSpec,
+                        stringResource(R.string.theme_dynamic_color),
+                        settings.dynamicColor,
+                        { onSettingsChanged(settings.copy(dynamicColor = it)) },
+                        icon = Icons.Rounded.Palette,
+                        secondaryLabel = stringResource(R.string.theme_dynamic_color_desc),
+                    )
+                }
             }
-        }
-        if (!settings.dynamicColor) {
-            item(key = "manual-color-header") {
-                SectionHeader(spec, stringResource(R.string.theme_select_seed))
+            lazySegmentedColumn(listOf("Palette", "ColorSpec"), { it }) { selection ->
+                val isPalette = selection == "Palette"
+                ColorPageItem(spec) { itemSpec ->
+                    SettingsJumpPageWidget(
+                        itemSpec,
+                        stringResource(if (isPalette) R.string.theme_palette_style else R.string.theme_color_spec),
+                        onClick = if (isPalette) onOpenPalette else onOpenColorSpec,
+                        icon = Icons.Rounded.Palette,
+                        description = if (isPalette) paletteLabel(settings.compatiblePaletteStyle) else colorSpecLabel(settings.colorSpec),
+                    )
+                }
             }
-            swatches.chunked(columns).forEachIndexed { index, row ->
-                item(key = "swatches-$index") {
-                    ScaledItem(transformationSpec = spec) {
-                        Row(Modifier.fillMaxWidth()) {
-                            row.forEach { value ->
-                                Box(
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ColorSwatch(
-                                        color = Color(value),
-                                        selected = !settings.dynamicColor && settings.seedColor == value,
-                                    ) {
-                                        onSettingsChanged(
-                                            settings.copy(dynamicColor = false, seedColor = value),
-                                        )
-                                    }
-                                }
-                            }
-                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item {
+                    ColorPageItem(spec) { itemSpec ->
+                        SettingsSwitchWidget(
+                            itemSpec,
+                            stringResource(R.string.theme_high_contrast),
+                            settings.highContrast,
+                            { onSettingsChanged(settings.copy(highContrast = it)) },
+                            icon = Icons.Rounded.Contrast,
+                            secondaryLabel = stringResource(R.string.theme_high_contrast_desc),
+                        )
                     }
                 }
             }
-            item(key = "custom-color-header") {
-                SectionHeader(spec, stringResource(R.string.theme_custom_color))
+            if (manualColorExpansion > 0f) {
+                item(key = "manual-color-header") {
+                    ColorPageItem(spec, manualColorExpansion) { itemSpec ->
+                        SectionHeader(itemSpec, stringResource(R.string.theme_select_seed))
+                    }
+                }
+                swatches.chunked(columns).forEachIndexed { index, row ->
+                    item(key = "swatches-$index") {
+                        ColorPageItem(spec, manualColorExpansion) { itemSpec ->
+                            ScaledItem(
+                                transformationSpec = itemSpec,
+                                content = {
+                                    Row(Modifier.fillMaxWidth()) {
+                                        row.forEach { value ->
+                                            Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                                                ColorSwatch(Color(value), !settings.dynamicColor && settings.seedColor == value) {
+                                                    onSettingsChanged(settings.copy(dynamicColor = false, seedColor = value))
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "custom-color-header") {
+                    ColorPageItem(spec, manualColorExpansion) { itemSpec ->
+                        SectionHeader(itemSpec, stringResource(R.string.theme_custom_color))
+                    }
+                }
+                item(key = "custom-color") {
+                    ColorPageItem(spec, manualColorExpansion) { itemSpec ->
+                        HexColorButton(itemSpec, hex, onOpenCustomColor)
+                    }
+                }
             }
-            item(key = "custom-color") {
-                HexColorButton(spec, hex, onOpenCustomColor)
-            }
+            if (!round) item(key = "color-footer-gap") { Spacer(Modifier.height(4.dp)) }
         }
     }
 }
 
 @Composable
-private fun ColorSwatch(color: Color, selected: Boolean, onSelect: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val luminance = color.luminance()
-    fun contrast(candidate: Color): Float {
-        val other = candidate.luminance()
-        return (maxOf(luminance, other) + 0.05f) / (minOf(luminance, other) + 0.05f)
+private fun colorExpansion(useDynamicColor: Boolean, reduceMotion: Boolean = LocalReduceMotion.current): Float {
+    val expansion by animateFloatAsState(
+        targetValue = if (useDynamicColor) 0f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(240),
+    )
+    return expansion
+}
+
+@Composable
+private fun TransformingLazyColumnItemScope.ColorPageItem(
+    spec: TransformationSpec,
+    expansion: Float = 1f,
+    content: @Composable (TransformationSpec) -> Unit,
+) {
+    val spacing = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val reduceMotion = LocalReduceMotion.current
+    val transformation = remember(spec, spacing) { ColorItemTransformation(spec, spacing) }
+    fun GraphicsLayerScope.hiddenHeight(): Float {
+        if (reduceMotion) return 0f
+        return size.height - transformation.revealedHeight(size.height.roundToInt(), scrollProgress, expansion)
     }
-    val contentColor = if (contrast(scheme.background) > contrast(scheme.onBackground)) {
-        scheme.background
-    } else scheme.onBackground
+
+    Layout(
+        content = { content(transformation) },
+        modifier = Modifier.transformedHeight { height, scrollProgress ->
+            transformation.revealedHeight(height, scrollProgress, expansion)
+        }.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding).graphicsLayer {
+            // Move the clip's bottom edge to the list's revealed height without remeasuring the item.
+            clip = !reduceMotion
+            translationY = -hiddenHeight()
+        }.graphicsLayer {
+            translationY = hiddenHeight()
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleY = expansion
+            alpha = expansion
+            clip = !reduceMotion
+        },
+    ) { measurables, constraints ->
+        val placeable = measurables.single().measure(constraints)
+        transformation.contentHeight = placeable.height
+        layout(placeable.width, placeable.height + spacing) {
+            placeable.placeRelative(0, spacing)
+        }
+    }
+}
+
+private class ColorItemTransformation(private val spec: TransformationSpec, private val spacing: Int) : TransformationSpec by spec {
+    var contentHeight = 0
+
+    fun contentProgress(progress: TransformingLazyColumnItemScrollProgress): TransformingLazyColumnItemScrollProgress {
+        if (progress.isUnspecified) return progress
+        val spacingFraction = (progress.bottomOffsetFraction - progress.topOffsetFraction) * spacing / (contentHeight + spacing)
+        return TransformingLazyColumnItemScrollProgress(progress.topOffsetFraction + spacingFraction, progress.bottomOffsetFraction)
+    }
+
+    fun revealedHeight(height: Int, progress: TransformingLazyColumnItemScrollProgress, expansion: Float): Int {
+        val content = getTransformedHeight(height - spacing, progress)
+        return (content * expansion).roundToInt() + (spacing * expansion).roundToInt()
+    }
+
+    override fun getTransformedHeight(measuredHeight: Int, scrollProgress: TransformingLazyColumnItemScrollProgress): Int =
+        spec.getTransformedHeight(measuredHeight, contentProgress(scrollProgress))
+
+    override fun GraphicsLayerScope.applyContainerTransformation(scrollProgress: TransformingLazyColumnItemScrollProgress) {
+        with(spec) { applyContainerTransformation(contentProgress(scrollProgress)) }
+    }
+
+    override fun GraphicsLayerScope.applyContentTransformation(scrollProgress: TransformingLazyColumnItemScrollProgress) {
+        with(spec) { applyContentTransformation(contentProgress(scrollProgress)) }
+    }
+
+    override fun TransformedContainerPainterScope.createTransformedContainerPainter(
+        painter: Painter,
+        shape: Shape,
+        border: BorderStroke?,
+    ): Painter {
+        val originalScope = this
+        val contentScope = object : TransformedContainerPainterScope by originalScope {
+            override val DrawScope.scrollProgress: TransformingLazyColumnItemScrollProgress
+                get() = contentProgress(with(originalScope) { scrollProgress })
+        }
+        return with(spec) { with(contentScope) { createTransformedContainerPainter(painter, shape, border) } }
+    }
+}
+
+@Composable
+private fun ColorSwatch(color: Color, selected: Boolean, onSelect: () -> Unit) {
+    val contentColor = if (color.luminance() > 0.5f) Color.Black else Color.White
     IconToggleButton(
         checked = selected,
         onCheckedChange = { onSelect() },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth(0.9f).heightIn(min = 48.dp),
         colors = IconToggleButtonDefaults.colors(
             checkedContainerColor = color,
             checkedContentColor = contentColor,
@@ -192,22 +300,14 @@ private fun ColorSwatch(color: Color, selected: Boolean, onSelect: () -> Unit) {
 }
 
 @Composable
-private fun androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope.HexColorButton(
-    spec: androidx.wear.compose.material3.lazy.TransformationSpec,
-    hex: String,
-    onClick: () -> Unit,
-) {
+private fun TransformingLazyColumnItemScope.HexColorButton(spec: TransformationSpec, hex: String, onClick: () -> Unit) {
     SettingsJumpPageWidget(
         spec = spec,
         title = hex,
         onClick = onClick,
         description = stringResource(R.string.theme_hex_color),
         iconContent = {
-            Box(
-                Modifier
-                    .size(ButtonDefaults.IconSize)
-                    .background(Color(hex.toColorInt()), CircleShape),
-            )
+            Box(Modifier.size(ButtonDefaults.IconSize).background(Color(hex.toColorInt()), CircleShape))
         },
     )
 }
@@ -252,13 +352,10 @@ fun ThemeCustomColorScreen(
     onSettingsChanged: (ThemeSettings) -> Unit,
     onBack: () -> Unit,
 ) {
-    val initialColor = settings.seedColor
-    var hsv by rememberSaveable(initialColor) {
-        mutableStateOf(initialColor.toColorHsv().let { floatArrayOf(it[0], it[1], it[2]) })
-    }
-    val hue = hsv[0]
-    val saturation = hsv[1]
-    val brightness = hsv[2]
+    val context = LocalContext.current
+    val initialColor = themeSeedColor(settings)
+    var hsv by rememberSaveable(initialColor) { mutableStateOf(initialColor.toColorHsv()) }
+    val (hue, saturation, brightness) = hsv
     val color = AndroidColor.HSVToColor(hsv)
     var hex by rememberSaveable(initialColor) { mutableStateOf(color.toHex()) }
     val hexPattern = remember { Regex("#?[0-9a-fA-F]{6}") }
@@ -271,16 +368,9 @@ fun ThemeCustomColorScreen(
         pageTitle = stringResource(R.string.theme_custom_color),
         onBack = onBack,
         onConfirm = {
-            if (valid) {
-                val input = hex.trim()
-                val normalized = if (input.startsWith("#")) input else "#$input"
-                val parsed = try {
-                    normalized.toColorInt()
-                } catch (_: IllegalArgumentException) {
-                    color
-                }
-                onSettingsChanged(settings.copy(dynamicColor = false, seedColor = parsed))
-            }
+            onSettingsChanged(settings.copy(dynamicColor = false, seedColor = color))
+            Toast.makeText(context, R.string.theme_color_applied, Toast.LENGTH_SHORT).show()
+            onBack()
         },
         confirmLabel = stringResource(R.string.theme_confirm),
         confirmEnabled = valid,
@@ -293,10 +383,7 @@ fun ThemeCustomColorScreen(
                 onValueChange = { value ->
                     hex = value
                     val input = value.trim()
-                    if (input.matches(hexPattern)) {
-                        val normalized = if (input.startsWith("#")) input else "#$input"
-                        hsv = normalized.toColorInt().toColorHsv()
-                    }
+                    if (input.matches(hexPattern)) hsv = ("#" + input.removePrefix("#")).toColorInt().toColorHsv()
                 },
                 iconContent = {
                     Box(
@@ -305,7 +392,7 @@ fun ThemeCustomColorScreen(
                             .background(Color(color), CircleShape),
                     )
                 },
-                errorHint = if (valid) null else stringResource(R.string.settings_invalid_color),
+                isError = !valid,
             )
         }
         item {

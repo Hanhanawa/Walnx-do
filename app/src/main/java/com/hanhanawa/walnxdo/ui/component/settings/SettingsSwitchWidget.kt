@@ -12,6 +12,7 @@ import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.SwitchButton
+import androidx.wear.compose.material3.SwitchButtonColors
 import androidx.wear.compose.material3.SwitchButtonDefaults
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
@@ -35,6 +36,7 @@ fun TransformingLazyColumnItemScope.SettingsSwitchWidget(
     iconContent: (@Composable BoxScope.() -> Unit)? = null,
     transformed: Boolean = true,
     transformSurface: Boolean = true,
+    colors: SwitchButtonColors = SwitchButtonDefaults.switchButtonColors(),
 ) {
     SwitchButton(
         modifier = (if (transformed) Modifier.transformedHeight(this, transformationSpec) else Modifier).fillMaxWidth()
@@ -43,10 +45,13 @@ fun TransformingLazyColumnItemScope.SettingsSwitchWidget(
         contentPadding = if (compact) ButtonDefaults.ContentPadding else SwitchButtonDefaults.ContentPadding,
         transformation = if (transformSurface) SurfaceTransformation(transformationSpec) else null,
         checked = checked,
+        colors = colors,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         icon = iconContent ?: icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(if (largeIcon) ButtonDefaults.LargeIconSize else ButtonDefaults.IconSize)) } },
-        secondaryLabel = secondaryLabelContent ?: secondaryLabel?.let { text -> { AutoMarqueeText(text, maxLines = 2) } },
+        secondaryLabel = secondaryLabelContent ?: secondaryLabel?.let { text ->
+            { AutoMarqueeText(text, maxLines = 2) }
+        },
         label = { AutoMarqueeText(label) },
     )
 }

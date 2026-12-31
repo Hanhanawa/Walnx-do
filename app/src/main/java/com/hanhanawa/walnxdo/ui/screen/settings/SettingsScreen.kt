@@ -1,7 +1,7 @@
 package com.hanhanawa.walnxdo.ui.screen.settings
 
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
@@ -29,19 +29,18 @@ private data class SettingsCategoryEntry(
 @Composable
 fun SettingsScreen(
     onOpenGeneralSettings: () -> Unit,
-    onOpenReadingSettings: () -> Unit,
     onOpenContentFilter: () -> Unit,
     onOpenThemeSettings: () -> Unit,
     onOpenDisplayTouch: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenDataStorage: () -> Unit,
+    onOpenCrashReport: () -> Unit,
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
 ) {
     val groups = listOf(
         listOf(
             SettingsCategoryEntry(stringResource(R.string.settings_basic), Icons.Rounded.Tune, onOpenGeneralSettings),
-            SettingsCategoryEntry(stringResource(R.string.settings_reading_title), Icons.AutoMirrored.Rounded.Article, onOpenReadingSettings),
             SettingsCategoryEntry(stringResource(R.string.settings_filter_title), Icons.Rounded.FilterList, onOpenContentFilter),
         ),
         listOf(
@@ -51,6 +50,7 @@ fun SettingsScreen(
         listOf(
             SettingsCategoryEntry(stringResource(R.string.settings_system_notifications), Icons.Rounded.Notifications, onOpenNotifications),
             SettingsCategoryEntry(stringResource(R.string.settings_data_title), Icons.Rounded.Storage, onOpenDataStorage),
+            SettingsCategoryEntry(stringResource(R.string.send_log), Icons.Rounded.BugReport, onOpenCrashReport),
         ),
     )
     val version = appVersionLabel()
