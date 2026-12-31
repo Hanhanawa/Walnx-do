@@ -186,11 +186,13 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.compose.material.icons)
+    implementation(libs.androidx.compose.material3)
 
     implementation(libs.androidx.wear.compose.foundation)
     implementation(libs.androidx.wear.compose.material3)
     implementation(libs.androidx.wear.compose.navigation3)
     implementation(libs.androidx.wear.compose.ui.tooling)
+    implementation(libs.androidx.wear.input)
     implementation(files(wearOverlayRuntime.map { it.outputDir.file("cnwearoverlay-runtime.jar") }).builtBy(wearOverlayRuntime))
     implementation(files(wearOverlayRuntime.map { it.outputDir.file("cnwearoverlay-stub.jar") }).builtBy(wearOverlayRuntime))
 
@@ -198,6 +200,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
 
     implementation(libs.okhttp)
+    implementation(libs.coil.base)
     implementation(libs.retrofit.core)
     implementation(libs.retrofit.serialization)
     implementation(libs.kotlinx.serialization.json)
@@ -211,6 +214,7 @@ dependencies {
     implementation(libs.syntaxmp.tokenizer)
     implementation(libs.jsoup)
     implementation(libs.androidsvg)
+    implementation(libs.accompanist.drawablepainter)
     implementation(libs.material.color.utilities)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -14,6 +14,7 @@ apksign = "1.5"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
 wearCompose = "1.7.2"
+wearInput = "1.2.0"
 activityCompose = "1.13.0"
 coreSplashscreen = "1.2.0"
 lifecycle = "2.11.1"
@@ -24,7 +25,9 @@ commonmark = "0.33.0"
 syntaxmp = "0.3.0"
 jsoup = "1.24.1"
 androidsvg = "1.4"
+drawablePainter = "0.37.3"
 okhttp = "5.5.1"
+coil = "2.7.0"
 retrofit = "3.0.0"
 materialColorUtilities = "6.1.0"
 
@@ -37,11 +40,13 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-material-icons = { module = "androidx.compose.material:material-icons-extended", version.ref = "materialIcons" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-wear-compose-foundation = { module = "androidx.wear.compose:compose-foundation", version.ref = "wearCompose" }
 androidx-wear-compose-material3 = { module = "androidx.wear.compose:compose-material3", version.ref = "wearCompose" }
 androidx-wear-compose-navigation3 = { module = "androidx.wear.compose:compose-navigation3", version.ref = "wearCompose" }
 androidx-wear-compose-ui-tooling = { module = "androidx.wear.compose:compose-ui-tooling", version.ref = "wearCompose" }
+androidx-wear-input = { module = "androidx.wear:wear-input", version.ref = "wearInput" }
 androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
 androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
@@ -53,7 +58,9 @@ commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-
 syntaxmp-tokenizer = { module = "com.gallatinapps.syntaxmp:syntaxmp-tokenizer", version.ref = "syntaxmp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
+accompanist-drawablepainter = { module = "com.google.accompanist:accompanist-drawablepainter", version.ref = "drawablePainter" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+coil-base = { module = "io.coil-kt:coil-base", version.ref = "coil" }
 retrofit-core = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
 retrofit-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "retrofit" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialColorUtilities" }
