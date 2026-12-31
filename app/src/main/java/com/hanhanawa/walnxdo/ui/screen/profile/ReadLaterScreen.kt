@@ -1,10 +1,15 @@
 package com.hanhanawa.walnxdo.ui.screen.profile
 
-import com.hanhanawa.walnxdo.model.homeTopics
+import com.hanhanawa.walnxdo.ui.component.showLoadFailure
+import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.runtime.LaunchedEffect
+import com.hanhanawa.walnxdo.ui.component.pageRetry
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -21,20 +26,29 @@ import com.hanhanawa.walnxdo.ui.component.TopicSummaryBar
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 
 @Composable
-fun ReadLaterScreen(
+internal fun ReadLaterScreen(
+    request: ForumRequest?,
     onBack: () -> Unit,
     onOpenTopic: (Long) -> Unit,
 ) {
+    val writer = LocalForumActions.current
+    LaunchedEffect(request) { request?.reload() }
     val listState = rememberTransformingLazyColumnState()
     val entries = LocalForumStore.readLaterTopics.keys.toList()
-    val topics = homeTopics().filter { it.id in entries }
-        .sortedBy { entries.indexOf(it.id) }
-    val missing = entries.filter { id -> homeTopics().none { it.id == id } }
+    val topics = entries.mapNotNull { LocalForumStore.knownTopics[it] }
+    val unread = LocalForumStore.forumUnread.filterNot { it in entries }.mapNotNull { LocalForumStore.knownTopics[it] }
+    val missing = entries.filter { id -> id !in LocalForumStore.knownTopics }
 
-    ScreenList(pageTitle = stringResource(R.string.read_later_title), onBack = onBack, listState = listState) { spec ->
-        if (topics.isEmpty() && missing.isEmpty()) {
+    if (request.showLoadFailure(onBack, entries.isNotEmpty() || unread.isNotEmpty())) return
+    ScreenList(pageTitle = stringResource(R.string.read_later_title), onBack = onBack, listState = listState,
+        isLoading = request?.pageLoading(entries.isNotEmpty() || unread.isNotEmpty()) == true,
+        isRefreshing = request?.refreshing == true,
+        onEndReached = request?.onNextPage,
+    ) { spec ->
+        if (entries.isEmpty() && unread.isEmpty() && request?.showEmpty != false) {
             item { EmptyState(spec, Icons.Rounded.Schedule, stringResource(R.string.read_later_empty)) }
-        } else {
+        }
+        if (entries.isNotEmpty()) {
             item { SectionHeader(spec, stringResource(R.string.read_later_pending_count, entries.size)) }
             items(topics, key = { "read-later-${it.id}" }) { topic ->
                 val note = LocalForumStore.readLaterTopics[topic.id].orEmpty()
@@ -43,22 +57,17 @@ fun ReadLaterScreen(
                     transformationSpec = spec,
                     scrolling = listState.isScrollInProgress,
                     primary = IconAction(
-                        icon = Icons.Rounded.Delete,
-                        label = stringResource(R.string.read_later_remove),
-                        onClick = { LocalForumStore.readLaterTopics.remove(topic.id) },
-                        destructive = true,
+                        icon = if (writer.writable) Icons.Rounded.MarkEmailRead else Icons.Rounded.RemoveCircleOutline,
+                        label = stringResource(if (writer.writable) R.string.forum_mark_topic_read else R.string.read_later_remove),
+                        onClick = { writer.readLater(topic.id, null) },
                     ),
                     secondary = IconAction(
                         icon = if (bookmarked) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
                         label = if (bookmarked) stringResource(R.string.read_later_unbookmark) else stringResource(R.string.read_later_bookmark),
                         onClick = {
-                            if (bookmarked) {
-                                LocalForumStore.removeTopicBookmark(topic.id)
-                                return@IconAction
-                            }
-                            LocalForumStore.saveTopicBookmark(topic.id)
+                            writer.topicBookmark(topic.id)
                         },
-                    ),
+                    ).takeIf { writer.writable },
                 ) {
                     TopicSummaryBar(
                         topic = topic,
@@ -75,9 +84,16 @@ fun ReadLaterScreen(
                     icon = Icons.Rounded.BookmarkRemove,
                     label = stringResource(R.string.read_later_unavailable, id),
                     secondaryText = stringResource(R.string.read_later_unavailable_hint),
-                    onClick = { LocalForumStore.readLaterTopics.remove(id) },
+                    onClick = { writer.readLater(id, null) },
                 )
             }
         }
+        if (unread.isNotEmpty()) {
+            item { SectionHeader(spec, stringResource(R.string.home_sort_unread)) }
+            items(unread, key = { "unread-${it.id}" }) { topic ->
+                TopicSummaryBar(topic, spec, onClick = { onOpenTopic(topic.id) })
+            }
+        }
+        pageRetry(spec, request)
     }
 }

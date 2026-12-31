@@ -96,10 +96,18 @@ internal fun OperationList(
     menuTitle: String? = null,
     onPanelOpening: () -> Unit = {},
     itemSpacing: Dp = ScreenListDefaults.ItemSpacing,
+    isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
+    onEndReached: (() -> Unit)? = null,
+    endIndex: Int? = null,
     content: TransformingLazyColumnScope.(TransformationSpec) -> Unit,
 ) {
     if (actions.isEmpty()) {
-        ScreenList(pageTitle = pageTitle, onBack = onBack, listState = listState, itemSpacing = itemSpacing, content = content)
+        ScreenList(
+            pageTitle = pageTitle, onBack = onBack, listState = listState, itemSpacing = itemSpacing,
+            isLoading = isLoading, isRefreshing = isRefreshing,
+            onEndReached = onEndReached, endIndex = endIndex, content = content,
+        )
         return
     }
     var open by remember(menuKey) { mutableStateOf(false) }
@@ -123,6 +131,10 @@ internal fun OperationList(
             pageTitle = pageTitle,
             listState = listState,
             onBack = onBack,
+            isLoading = isLoading,
+            isRefreshing = isRefreshing,
+            onEndReached = onEndReached,
+            endIndex = endIndex,
             itemSpacing = itemSpacing,
             hasOperationsPanel = true,
             panelLabel = title,

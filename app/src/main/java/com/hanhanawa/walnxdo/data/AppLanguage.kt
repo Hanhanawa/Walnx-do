@@ -16,32 +16,41 @@ private const val LanguageKey = "language"
 internal val Context.startupPreferences
     get() = getSharedPreferences("walnxdo_startup", Context.MODE_PRIVATE)
 
+internal val appLanguages = mapOf(
+    "en" to Locale.ENGLISH,
+    "zh_CN" to Locale.SIMPLIFIED_CHINESE,
+    "zh_TW" to Locale.TRADITIONAL_CHINESE,
+)
+
+internal fun supportedLanguage(preferred: Locale): String? {
+    val matches = appLanguages.filterValues { LocaleListCompat.matchesLanguageAndScript(it, preferred) }
+    return matches.entries.firstOrNull { it.value == preferred }?.key
+        ?: matches.entries.firstOrNull { it.value.country == preferred.country }?.key
+        ?: matches.entries.firstOrNull { it.value.country.isEmpty() }?.key
+        ?: matches.keys.firstOrNull()
+}
+
 internal fun Context.appLanguageTag(): String {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        return startupPreferences.getString(LanguageKey, SystemLanguage)!!
+        return startupPreferences.getString(LanguageKey, null)?.takeIf { it in appLanguages } ?: SystemLanguage
     }
     val locales = getSystemService(LocaleManager::class.java).applicationLocales
     if (locales.isEmpty) return SystemLanguage
-    val locale = locales[0]
-    if (locale.language == "en") return "en"
-    if (LocaleListCompat.matchesLanguageAndScript(Locale.TRADITIONAL_CHINESE, locale)) return "zh_TW"
-    if (LocaleListCompat.matchesLanguageAndScript(Locale.SIMPLIFIED_CHINESE, locale)) return "zh_CN"
-    return SystemLanguage
+    return supportedLanguage(locales[0]) ?: SystemLanguage
 }
 
 internal fun Context.withAppLanguage(tag: String): Context {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || tag == SystemLanguage) return this
-    val locale = Locale.forLanguageTag(tag.replace('_', '-'))
     return ContextThemeWrapper(this, theme).apply {
-        applyOverrideConfiguration(Configuration().apply { setLocale(locale) })
+        applyOverrideConfiguration(Configuration().apply { setLocale(appLanguages.getValue(tag)) })
     }
 }
 
 internal fun Context.applyAppLanguage(tag: String) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val tags = tag.takeUnless { it == SystemLanguage }.orEmpty().replace('_', '-')
-        getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tags)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        startupPreferences.edit { putString(LanguageKey, tag) }
         return
     }
-    startupPreferences.edit { putString(LanguageKey, tag) }
+    getSystemService(LocaleManager::class.java).applicationLocales =
+        appLanguages[tag]?.let { LocaleList(it) } ?: LocaleList.getEmptyLocaleList()
 }
