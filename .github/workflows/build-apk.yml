@@ -50,8 +50,10 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
 
       - name: Run Spotless, lint and the profile generator build
         run: |
@@ -93,8 +95,10 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37.2 build-tools;37.0.0'
 
       - name: Prepare signing key and assemble single-ABI APK
         id: assemble
