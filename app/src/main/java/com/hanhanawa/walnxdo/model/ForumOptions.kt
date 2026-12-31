@@ -6,12 +6,11 @@ object ChatNotifyLevel {
     const val Muted = "muted"
 }
 
-object NotificationLevel {
-    const val None = "none"
-    const val Following = "following"
-    const val Tracking = "tracking"
-    const val Watching = "watching"
-    const val Muted = "muted"
+enum class NotificationLevel(val code: Int) {
+    Normal(1),
+    Tracking(2),
+    Watching(3),
+    Muted(0),
 }
 
 object PollResultVisibility {
@@ -20,12 +19,14 @@ object PollResultVisibility {
     const val AfterClose = "after_close"
 }
 
+internal data class ComposerLimits(
+    val maxTags: Int? = null,
+    val maxPollOptions: Int? = null,
+    val pollEnabled: Boolean? = null,
+    val postVotingEnabled: Boolean? = null,
+)
+
 object ComposerDefaults {
-    const val TopicTypeNormal = "normal"
-    const val TopicTypeDiscussion = "discussion"
-    const val TopicTypeQuestion = "question"
-    const val TopicTypeShare = "share"
-    const val TemplateNone = "none"
     const val PollDeadlineSevenDays = "7d"
     const val PollDeadlineThirtyDays = "30d"
     const val PollDeadlineNever = "never"
@@ -37,4 +38,5 @@ data class LocalTopicRevision(
     val time: String,
     val author: String,
     val body: String,
+    val avatarTemplate: String? = null,
 )

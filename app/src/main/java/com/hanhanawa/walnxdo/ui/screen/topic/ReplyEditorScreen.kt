@@ -1,5 +1,11 @@
 package com.hanhanawa.walnxdo.ui.screen.topic
 
+import androidx.compose.material.icons.rounded.Save
+import com.hanhanawa.walnxdo.ui.component.ActionButton
+import com.hanhanawa.walnxdo.ui.state.LocalDraft
+import com.hanhanawa.walnxdo.ui.state.DraftTarget
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
+import com.hanhanawa.walnxdo.data.forum.PickedAttachment
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -16,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.runtime.Composable
@@ -42,13 +49,13 @@ import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.ScreenListDefaults
 import com.hanhanawa.walnxdo.ui.component.composeEditorPanel
+import com.hanhanawa.walnxdo.ui.component.appendMarkdownBlock
 import com.hanhanawa.walnxdo.ui.component.draftText
 import com.hanhanawa.walnxdo.ui.component.queryDisplayName
 import com.hanhanawa.walnxdo.ui.component.rememberAppContext
 import com.hanhanawa.walnxdo.ui.component.rememberEditorBack
 import com.hanhanawa.walnxdo.ui.component.rememberEditorListState
 import com.hanhanawa.walnxdo.ui.component.rememberSystemImagePicker
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 
 @Composable
 fun ReplyEditorScreen(
@@ -57,13 +64,14 @@ fun ReplyEditorScreen(
     initialAction: String? = null,
     targetPost: TopicPost? = null,
     initialQuote: String? = null,
-    draftBody: String? = null,
+    draft: LocalDraft? = null,
+    topicTitle: String = "",
     onBack: () -> Unit,
-    onPublished: (content: String, replyTo: String?, parentId: Long?) -> Unit,
+    onPublished: (String, Int?, List<PickedAttachment>) -> Unit,
 ) {
     val initialText = remember(topicId, initialAction, targetPost?.id, initialQuote) {
         when {
-            draftBody != null -> draftBody
+            draft != null -> draft.body
             !initialQuote.isNullOrBlank() -> initialQuote.trim().prependIndent("> ") + "\n\n"
             initialAction == "quote" && targetPost != null -> "> ${targetPost.plainText()}\n\n"
             initialAction == "quote" -> "> "
@@ -75,7 +83,7 @@ fun ReplyEditorScreen(
     val activeTarget = targetPost?.takeUnless { targetCleared }
     var summaryVisible by rememberSaveable(topicId, targetPost?.id) { mutableStateOf(targetPost != null) }
     var preview by rememberSaveable(topicId, replyTo, initialAction) { mutableStateOf(false) }
-    var showPublished by remember(topicId) { mutableStateOf(false) }
+    val files = remember(topicId) { draft?.pickedFiles.orEmpty().toMutableList() }
     var showFormatDialog by rememberSaveable { mutableStateOf(false) }
     val context = rememberAppContext()
     val paste = editorPasteAction {
@@ -84,6 +92,7 @@ fun ReplyEditorScreen(
     }
     val pickImage = rememberSystemImagePicker { uri ->
         val title = queryDisplayName(context, uri, context.getString(R.string.reply_editor_selected_image))
+        files.add(PickedAttachment(context, uri, title))
         val markdown = "![$title]($uri)"
         if (input.draftText.isNotEmpty() && !input.draftText.endsWith("\n")) input.draftText += "\n"
         input.draftText += markdown
@@ -91,16 +100,21 @@ fun ReplyEditorScreen(
     }
 
     val scaffoldScrollState = rememberEditorListState(preview, inputIndex = if (activeTarget == null) 0 else 1)
+    val actions = LocalForumActions.current
+    val floor = activeTarget?.floor ?: draft?.floor?.takeUnless { targetCleared }
     val publish = {
         val content = input.draftText.trim()
-        if (!showPublished && content.isNotEmpty()) {
-            val recipient = if (targetCleared) null else replyTo ?: targetPost?.author
-            onPublished(content, recipient, activeTarget?.id)
-            showPublished = true
-            Toast.makeText(context, context.getString(R.string.reply_editor_published_title), Toast.LENGTH_SHORT).show()
-            onBack()
-        }
-    }.takeIf { AppPreferences.loggedIn }
+        if (content.isNotEmpty()) onPublished(content, floor, files.toList())
+    }.takeIf { actions.writable }
+    val saveDraft = {
+        val reply = draft ?: LocalDraft(
+            key = "topic_$topicId",
+            title = topicTitle,
+            target = DraftTarget.Reply(topicId),
+        )
+        actions.saveDraft(reply.copy(body = input.draftText, floor = floor, pickedFiles = files.toList()), onBack)
+    }
+    val canSubmit = input.draftText.isNotBlank() && !actions.sending
     val exit = rememberEditorBack(preview, input.draftText != initialText || targetCleared, { preview = false }, onBack)
     ScreenList(
         modifier = Modifier.imePadding(),
@@ -109,7 +123,8 @@ fun ReplyEditorScreen(
         onBack = exit,
         onConfirm = publish,
         confirmLabel = stringResource(R.string.reply_editor_send),
-        confirmEnabled = input.draftText.isNotBlank() && !showPublished,
+        confirmIcon = Icons.AutoMirrored.Rounded.Send,
+        confirmEnabled = canSubmit,
         itemSpacing = ScreenListDefaults.FormItemSpacing,
     ) { spec ->
         if (activeTarget != null) {
@@ -124,7 +139,7 @@ fun ReplyEditorScreen(
                         clearLabel = stringResource(R.string.editor_clear_reply),
                         onClear = {
                             targetCleared = true
-                            if (initialText.isNotEmpty()) input.draftText = input.draftText.replaceFirst(initialText, "")
+                            if (draft == null && initialText.isNotEmpty()) input.draftText = input.draftText.replaceFirst(initialText, "")
                             if (input.draftText.isBlank()) preview = false
                         },
                     ) {
@@ -150,7 +165,7 @@ fun ReplyEditorScreen(
                 input.draftText = if (input.draftText.isEmpty()) "> " else "${input.draftText}\n> "
                 preview = false
             },
-            onOpenImage = { pickImage() },
+            onOpenImage = pickImage,
             onOpenFormat = { showFormatDialog = true },
             onPaste = paste,
             onInsertNewline = {
@@ -162,22 +177,23 @@ fun ReplyEditorScreen(
                 preview = false
             },
         )
+        if (actions.writable) item(key = "save-reply") {
+            ActionButton(
+                spec, Icons.Rounded.Save, stringResource(R.string.composer_save_draft),
+                enabled = canSubmit,
+                onClick = saveDraft,
+            )
+        }
     }
 
-    if (showFormatDialog) {
-        MarkdownFormatDialog(
-            visible = true,
-            onDismiss = { showFormatDialog = false },
-            onInsert = { snippet ->
-                showFormatDialog = false
-                if (input.draftText.isNotEmpty() && !input.draftText.endsWith("\n")) input.draftText += "\n"
-                input.draftText += snippet
-                if (!snippet.endsWith("\n")) input.draftText += "\n"
-                preview = false
-            },
-        )
-    }
-
+    MarkdownFormatDialog(
+        visible = showFormatDialog,
+        onDismiss = { showFormatDialog = false },
+        onInsert = { snippet ->
+            input.appendMarkdownBlock(snippet)
+            preview = false
+        },
+    )
 }
 
 @Composable
