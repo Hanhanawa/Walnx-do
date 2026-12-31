@@ -76,7 +76,7 @@ and verified official CDN hosts only. Never send API keys or cookies. Avatars al
   Forum notifications and system notification settings have separate destinations.
 * `StartupHost` lays out the first page before fading out. Skip the fade for reduced motion or an
   initialized page. Keep site emoji fallback, APK checks and forum refresh independent.
-* Follow [forum integration](docs/NETWORK_INTEGRATION.md). Keep Retrofit, OkHttp, parsing and credentials
+* Keep the forum integration boundary clear. Retrofit, OkHttp, parsing and credentials
   in `data/`. `ForumViewModel` owns the session, feed and topics; `ForumSections` handles paged data and
   foreground updates; `ForumActions` submits writes. Screens observe `LocalForumStore` and dispatch actions.
 * Start as a guest. Hide unavailable writes. Keep topic, post, bookmark and draft IDs distinct.
