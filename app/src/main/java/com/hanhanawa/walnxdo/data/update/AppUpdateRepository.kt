@@ -1,6 +1,8 @@
 package com.hanhanawa.walnxdo.data.update
 
 import android.os.Build
+import com.hanhanawa.walnxdo.data.cacheUsage
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -39,6 +41,12 @@ internal object AppUpdateRepository {
     val client = OkHttpClient.Builder().followSslRedirects(false).build()
     private val checks = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
+    fun oldPackages(cacheDir: File, installed: Long, clearBytes: Long?) =
+        File(cacheDir, "updates").cacheUsage(clearBytes) { name ->
+            val code = apk.matchEntire(name)?.groupValues?.get(2)?.toLongOrNull()
+            code != null && code <= installed && name != UpdateDownloadService.task.value?.update?.fileName
+        }
+
     suspend fun check(channel: UpdateChannel, installed: Long): UpdateCheck = withContext(Dispatchers.IO) {
         val path = when (channel) {
             UpdateChannel.Stable -> "releases/latest"
@@ -55,10 +63,8 @@ internal object AppUpdateRepository {
                 if (!response.isSuccessful) return@withContext UpdateCheck.Failed
                 JSONObject(response.body.string())
             }
-            val update = when (channel) {
-                UpdateChannel.Stable -> stable(json)
-                UpdateChannel.Beta -> beta(json)
-            } ?: return@withContext UpdateCheck.Unavailable
+            if (channel == UpdateChannel.Beta) return@withContext beta(json, installed) ?: UpdateCheck.Unavailable
+            val update = stable(json) ?: return@withContext UpdateCheck.Unavailable
             if (update.code <= installed) return@withContext UpdateCheck.Current
             update
         } catch (_: IOException) {
@@ -89,8 +95,11 @@ internal object AppUpdateRepository {
         }
     }
 
-    private fun beta(json: JSONObject): AppUpdate? {
+    private fun beta(json: JSONObject, installed: Long): UpdateCheck? {
         val run = json.getJSONArray("workflow_runs").optJSONObject(0) ?: return null
+        // build-apk.yml uses GITHUB_RUN_NUMBER + 1 for every ABI in a run.
+        val code = run.getLong("run_number") + 1
+        if (code <= installed) return UpdateCheck.Current
         val abi = Build.SUPPORTED_ABIS.firstOrNull { it in artifacts } ?: return null
         val artifact = "WalnxDo-${artifacts.getValue(abi)}-release"
         val url = "https://nightly.link/$repo/actions/runs/${run.getLong("id")}/$artifact.zip"
@@ -102,6 +111,6 @@ internal object AppUpdateRepository {
             ZipInputStream(response.body.byteStream()).use { it.nextEntry?.name ?: throw IOException("Missing APK") }
         }
         val notes = run.optJSONObject("head_commit")?.optString("message").orEmpty()
-        return candidate(UpdateChannel.Beta, file, url, notes)?.takeIf { it.abi == abi }
+        return candidate(UpdateChannel.Beta, file, url, notes)?.takeIf { it.abi == abi && it.code == code }
     }
 }

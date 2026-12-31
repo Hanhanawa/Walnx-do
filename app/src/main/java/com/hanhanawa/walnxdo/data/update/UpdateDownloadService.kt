@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.hanhanawa.walnxdo.R
@@ -31,7 +30,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Request
 
 internal data class UpdateDownload(
@@ -61,12 +63,24 @@ internal class UpdateDownloadService : Service() {
 
         fun start(context: Context, update: AppUpdate) {
             if (current.value?.active == true) return
-            current.value = UpdateDownload(update)
-            ContextCompat.startForegroundService(context, Intent(context, UpdateDownloadService::class.java))
+            val task = UpdateDownload(update)
+            val intent = Intent(context, UpdateDownloadService::class.java)
+            val component = try {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> context.startForegroundService(intent)
+                    else -> context.startService(intent)
+                }
+            } catch (_: IllegalStateException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+            current.value = if (component == null) task.copy(failure = R.string.update_download_failed) else task
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var activeCall: Call? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun attachBaseContext(base: Context) {
@@ -76,7 +90,7 @@ internal class UpdateDownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val download = current.value ?: run {
+        val download = current.value?.takeIf { it.active } ?: run {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -86,12 +100,25 @@ internal class UpdateDownloadService : Service() {
             )
         }
         notifications.cancel(notificationId + 1)
-        startForeground(notificationId, notification(download).build())
+        val progress = notification(download).build()
+        try {
+            startForeground(notificationId, progress)
+        } catch (_: IllegalStateException) {
+            current.value = download.copy(failure = R.string.update_download_failed)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val call = AppUpdateRepository.client.newCall(Request.Builder().url(download.update.url).build())
+        activeCall = call
         scope.launch {
             val result = try {
-                downloadApk(download)
+                withContext(Dispatchers.IO) { downloadApk(download, call) }
             } catch (_: IOException) {
-                current.value!!.copy(failure = R.string.update_download_failed)
+                download.copy(failure = R.string.update_download_failed)
+            } finally {
+                activeCall = null
+                // Keep the slot until the worker has closed and removed its partial APK.
+                if (!isActive) current.value = download.copy(failure = R.string.update_download_failed)
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
             current.value = result
@@ -127,7 +154,7 @@ internal class UpdateDownloadService : Service() {
         notifications.notify(id, notification(task).build())
     }
 
-    private suspend fun downloadApk(task: UpdateDownload): UpdateDownload {
+    private suspend fun downloadApk(task: UpdateDownload, call: Call): UpdateDownload {
         val update = task.update
         val directory = File(cacheDir, "updates")
         directory.mkdirs()
@@ -135,8 +162,7 @@ internal class UpdateDownloadService : Service() {
         val context = currentCoroutineContext()
         var verified = false
         try {
-            val request = Request.Builder().url(update.url).build()
-            AppUpdateRepository.client.newCall(request).execute().use { response ->
+            call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 val total = response.body.contentLength()
                 current.value = task.copy(total = total)
@@ -163,11 +189,15 @@ internal class UpdateDownloadService : Service() {
                 }
                 val input = when (update.channel) {
                     UpdateChannel.Stable -> source
-                    UpdateChannel.Beta -> ZipInputStream(source).apply {
-                        if (nextEntry?.name != update.fileName) return task.copy(failure = R.string.update_invalid)
-                    }
+                    UpdateChannel.Beta -> ZipInputStream(source)
                 }
-                input.use { target.outputStream().buffered().use(it::copyTo) }
+                input.use {
+                    if (it is ZipInputStream && it.nextEntry?.name != update.fileName) {
+                        return task.copy(failure = R.string.update_invalid)
+                    }
+                    target.outputStream().buffered().use(it::copyTo)
+                }
+                context.ensureActive()
                 val size = target.length()
                 val finished = task.copy(downloaded = size, total = size)
                 val failure = validate(target, update.code)
@@ -201,8 +231,14 @@ internal class UpdateDownloadService : Service() {
         return null
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        activeCall?.cancel()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         scope.cancel()
+        activeCall?.cancel()
         super.onDestroy()
     }
 }
