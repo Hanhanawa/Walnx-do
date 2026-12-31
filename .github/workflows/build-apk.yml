@@ -74,7 +74,7 @@ jobs:
       ABI: ${{ matrix.abi.android }}
       BUILD_TYPE: ${{ matrix.build_type }}
       APK_NAME: WalnxDo-${{ matrix.abi.name }}-${{ matrix.build_type }}
-      CAN_SIGN: ${{ matrix.build_type == 'release' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+      CAN_SIGN: ${{ matrix.build_type == 'release' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.SIGNING_ENABLED != 'false' }}
     defaults:
       run:
         shell: bash

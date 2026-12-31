@@ -1,0 +1,93 @@
+name: Bug report / 错误报告
+description: Report a reproducible problem in Walnx do / 报告 Walnx do 中可复现的问题
+title: "[Bug] "
+labels: [bug]
+
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Please check before submitting / 提交 Issue 前请确认
+      options:
+        - label: I have searched existing issues and found no duplicate / 我已搜索现有 Issue，确认不是重复问题
+          required: true
+        - label: I have reproduced this on the latest main build or release / 我已在最新 main 构建或发行版中复现此问题
+          required: true
+        - label: I removed cookies, access tokens, and personal data from logs / 我已从日志中移除 Cookie、访问令牌和个人数据
+          required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Walnx do version / Walnx do 版本
+      placeholder: "0.1.0 (1) or commit SHA / 0.1.0 (1) 或 commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Watch model / 手表型号
+      placeholder: "Pixel Watch 2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: wear_os
+    attributes:
+      label: Wear OS version / Wear OS 版本
+      options:
+        - Wear OS 6
+        - Wear OS 5
+        - Wear OS 4
+        - Wear OS 3
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug / 描述问题
+      description: Explain what happened and where it occurred. / 说明发生了什么以及问题出现的位置。
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Give the shortest complete sequence that reproduces the problem. / 给出能够复现问题的最短完整步骤。
+      placeholder: |
+        1. Open ... / 打开……
+        2. Tap ... / 点击……
+        3. Observe ... / 看到……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 期望行为
+      description: What did you expect to happen? / 你期望发生什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recording / 截图或录屏
+      description: Add visual evidence when it helps explain the problem. / 如果有助于说明问题，请添加视觉证据。
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 日志
+      description: Export the crash report from Settings > Local crash reports, or paste relevant Logcat output. Redact secrets before submitting. / 从“设置 > 本机崩溃记录”导出崩溃报告，或粘贴相关 Logcat。提交前请移除敏感信息。
+      render: text
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional context / 其他信息
+      description: Add related topics, links, or details that may help. / 添加相关帖子、链接或其他有帮助的细节。

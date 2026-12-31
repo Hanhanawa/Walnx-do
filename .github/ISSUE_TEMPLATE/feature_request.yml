@@ -1,0 +1,41 @@
+name: Feature request / 功能建议
+description: Suggest an improvement for Walnx do / 为 Walnx do 提出改进建议
+title: "[Feature] "
+labels: [enhancement]
+
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Please check before submitting / 提交 Issue 前请确认
+      options:
+        - label: I have searched existing issues and found no duplicate / 我已搜索现有 Issue，确认不是重复建议
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve? / 这个功能要解决什么问题？
+      description: Describe the situation and who is affected. / 描述使用场景以及受影响的人。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Describe the feature / 描述功能
+      description: Explain the behavior you would like to see. / 说明你希望看到的行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 考虑过的替代方案
+      description: Describe any workaround or alternative design. / 描述现有的变通方案或其他设计。
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 其他信息
+      description: Add screenshots, links, or examples when useful. / 如有帮助，请添加截图、链接或示例。
