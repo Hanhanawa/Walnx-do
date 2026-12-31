@@ -5,16 +5,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,249 +28,175 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.LinearProgressIndicator
+import androidx.wear.compose.material3.LinearProgressIndicatorDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.model.PollResultVisibility
 import com.hanhanawa.walnxdo.model.TopicPoll
-import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
 import kotlin.math.roundToInt
 
-internal class PollSnapshot(
-    poll: TopicPoll,
-    val selectedId: Long?,
-    val selectedIds: List<Long>,
-    val ratingValue: Int?,
-) {
-    private val selectedCount = when {
-        poll.rating -> if (ratingValue != null) 1 else 0
-        poll.multiple -> selectedIds.size
-        selectedId != null -> 1
-        else -> 0
-    }
-    val hasVoted = selectedCount > 0
-    val resultsVisible = when (poll.resultVisibility) {
-        PollResultVisibility.AfterVote -> hasVoted
-        PollResultVisibility.AfterClose -> poll.closed
-        else -> true
-    }
-    val total = poll.options.sumOf { it.votes } + selectedCount
-    // Count option votes, not unique voters.
-    val visibleTotal = total.takeIf { resultsVisible && !poll.rating }
-}
+internal val LocalPostPolls = compositionLocalOf<List<TopicPoll>> { emptyList() }
 
-internal fun TopicPoll.snapshot(topicId: Long) = PollSnapshot(
-    poll = this,
-    selectedId = LocalForumStore.pollVotes[topicId],
-    selectedIds = LocalForumStore.pollMultiVotes[topicId].orEmpty(),
-    ratingValue = LocalForumStore.pollRatings[topicId],
-)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TransformingLazyColumnItemScope.PollCard(
-    topicId: Long,
     poll: TopicPoll,
     spec: TransformationSpec,
-    onOpenTopic: (() -> Unit)? = null,
-    onTopicActions: (() -> Unit)? = null,
+    onOpenTopic: () -> Unit,
+    onTopicActions: () -> Unit,
 ) {
-    val context = rememberAppContext()
-    val state = poll.snapshot(topicId)
-    val selectedId = state.selectedId
-    val selectedIds = state.selectedIds
-    val ratingValue = state.ratingValue
-    val visibilityMode = poll.resultVisibility
-    val scheme = MaterialTheme.colorScheme
-    val hasVoted = state.hasVoted
-    val resultsVisible = state.resultsVisible
-    val total = state.total
-    val visibilityLabel = context.getString(
-        when (visibilityMode) {
-            PollResultVisibility.AfterVote -> R.string.topic_poll_visibility_voted
-            PollResultVisibility.AfterClose -> R.string.topic_poll_visibility_closed
-            else -> R.string.topic_poll_visibility_always
-        },
-    )
     InfoCard(
         transformationSpec = spec,
         modifier = Modifier.minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
-            .then(if (onOpenTopic == null) Modifier else Modifier.clip(CardDefaults.shape).combinedClickable(
+            .clip(CardDefaults.shape)
+            .combinedClickable(
                 role = Role.Button,
-                onClickLabel = context.getString(R.string.profile_view_vote_topic),
+                onClickLabel = stringResource(R.string.profile_view_vote_topic),
                 onClick = onOpenTopic,
-                onLongClickLabel = context.getString(R.string.tools_topic_actions),
+                onLongClickLabel = stringResource(R.string.tools_topic_actions),
                 onLongClick = onTopicActions,
-            )),
-        containerColor = scheme.surfaceContainerHigh,
-        verticalArrangement = Arrangement.spacedBy(PostCardDefaults.spacing),
+            ),
+    ) {
+        PollContent(poll)
+    }
+}
+
+@Composable
+internal fun PollContent(poll: TopicPoll, modifier: Modifier = Modifier) {
+    val writer = LocalForumActions.current
+    val topic = LocalForumStore.topicDetails[poll.topicId]
+    val canVote = writer.writable && !poll.closed && topic?.canReply == true && !topic.archived
+    val enabled = canVote && !writer.voting(poll)
+    val confirm = poll.multiple || poll.ranked
+    var pending by rememberSaveable(poll.key, poll.selected) { mutableStateOf(poll.selected) }
+    val selected = if (confirm) pending else poll.selected
+    val changed = selected != poll.selected && (poll.ranked || selected.toSet() != poll.selected.toSet())
+    val scheme = MaterialTheme.colorScheme
+    val total = poll.total
+    val label = when {
+        poll.closed -> stringResource(R.string.topic_poll_closed)
+        poll.ranked -> stringResource(R.string.topic_poll_ranked)
+        poll.rating -> stringResource(R.string.topic_poll_rating)
+        poll.multiple && poll.minChoices == poll.maxChoices -> stringResource(R.string.topic_poll_exact, poll.maxChoices)
+        poll.multiple && poll.minChoices > 1 -> stringResource(R.string.topic_poll_range, poll.minChoices, poll.maxChoices)
+        poll.multiple -> stringResource(R.string.topic_poll_multi, poll.maxChoices)
+        else -> stringResource(R.string.topic_poll_vote)
+    }
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Poll,
-                contentDescription = null,
-                tint = scheme.primary,
-            )
-            Badge(
-                text = when {
-                    poll.rating -> context.getString(R.string.topic_poll_rating)
-                    poll.multiple -> context.getString(R.string.topic_poll_multi, poll.maxChoices)
-                    else -> context.getString(R.string.topic_poll_vote)
-                },
-                containerColor = scheme.secondaryContainer,
-                contentColor = scheme.onSecondaryContainer,
-            )
+            Icon(Icons.Rounded.Poll, contentDescription = null, tint = scheme.primary)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.primary)
         }
-        AutoMarqueeText(
-            text = poll.question,
-            modifier = Modifier.fillMaxWidth(),
-            maxLines = 2,
-            color = scheme.onSurface,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-        )
-        val meta = buildString {
-            if (poll.deadline != null) append(context.getString(R.string.topic_poll_deadline, poll.deadline))
-            if (poll.closed) append(if (isNotEmpty()) " · " else "").append(context.getString(R.string.topic_poll_closed))
-            if (!poll.closed && poll.multiple) {
-                append(if (isNotEmpty()) " · " else "").append(context.getString(R.string.topic_poll_choose, poll.maxChoices))
-            }
-        }
-        if (meta.isNotBlank()) {
+        if (poll.question.isNotBlank()) {
             Text(
-                text = meta,
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
+                text = poll.question,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
             )
         }
-        if (poll.rating) {
-            val currentRating = ratingValue ?: 0
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(ChipFlowDefaults.HorizontalSpacing, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(ChipFlowDefaults.VerticalSpacing),
+        for (option in poll.options) {
+            val index = selected.indexOf(option.id)
+            val checked = index >= 0
+            val fraction = when {
+                total == null || option.votes == null -> null
+                total == 0 -> 0f
+                else -> option.votes.toFloat() / total
+            }
+            val color = if (checked) scheme.onSecondaryContainer else scheme.onSurface
+            val toggle = when {
+                !canVote -> Modifier
+                else -> Modifier.clickable(
+                    enabled = enabled && (!poll.multiple || checked || selected.size < poll.maxChoices),
+                    role = if (confirm) Role.Checkbox else Role.RadioButton,
+                    onClickLabel = stringResource(R.string.topic_poll_vote_for, option.label),
+                ) {
+                    when {
+                        !confirm -> writer.votePoll(poll, if (checked) emptyList() else listOf(option.id))
+                        checked -> pending = selected - option.id
+                        else -> pending = selected + option.id
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (checked) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+                    .semantics { this.selected = checked }
+                    .then(toggle)
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
-                (1..5).forEach { score ->
-                    CompactChipButton(
-                        label = score.toString(),
-                        onClick = {
-                            if (!poll.closed) LocalForumStore.pollRatings[topicId] = score
-                        },
-                        reserveTouchTarget = true,
-                        emphasis = if (currentRating == score) ChipEmphasis.HIGH else ChipEmphasis.MEDIUM,
-                        enabled = !poll.closed,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (checked) {
+                        Text(
+                            text = if (poll.ranked) (index + 1).toString() else "✓",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = color,
+                        )
+                    }
+                    Text(
+                        text = option.label,
+                        modifier = Modifier.weight(1f),
+                        color = color,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (fraction != null) {
+                        Text(
+                            text = "${(fraction * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = color,
+                        )
+                    }
+                }
+                if (fraction != null) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                        strokeWidth = LinearProgressIndicatorDefaults.StrokeWidthSmall,
                     )
                 }
             }
-            Text(
-                text = if (currentRating > 0) context.getString(R.string.topic_poll_my_rating, currentRating) else context.getString(R.string.topic_poll_rate_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (currentRating > 0) scheme.primary else scheme.onSurfaceVariant,
-            )
-            LinearProgressIndicator(
-                progress = { if (resultsVisible) currentRating / 5f else 0f },
+        }
+        if (confirm && canVote) {
+            val retract = selected.isEmpty() && poll.selected.isNotEmpty()
+            CompactChipButton(
+                label = stringResource(if (retract) R.string.topic_poll_retract else R.string.topic_poll_submit),
                 modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            poll.options.forEach { option ->
-                val votes = option.votes + when {
-                    poll.multiple -> if (option.id in selectedIds) 1 else 0
-                    else -> if (selectedId == option.id) 1 else 0
-                }
-                val fraction = if (total > 0) votes.toFloat() / total else 0f
-                val percent = (fraction * 100).roundToInt()
-                val selected = if (poll.multiple) option.id in selectedIds else selectedId == option.id
-                val contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface
-                val secondaryColor = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(ButtonDefaults.shape)
-                        .background(if (selected) scheme.secondaryContainer else scheme.surfaceContainer)
-                        .clickable(enabled = !poll.closed, role = Role.Button, onClickLabel = context.getString(R.string.topic_poll_vote_for, option.label)) {
-                            if (poll.multiple) {
-                                val current = selectedIds
-                                if (option.id in current) {
-                                    LocalForumStore.pollMultiVotes[topicId] = current - option.id
-                                } else if (current.size < poll.maxChoices) {
-                                    LocalForumStore.pollMultiVotes[topicId] = current + option.id
-                                }
-                            } else {
-                                LocalForumStore.pollVotes[topicId] = option.id
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        AutoMarqueeText(
-                            text = if (poll.multiple && selected) "✓ ${option.label}" else option.label,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            color = contentColor,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        AutoMarqueeText(
-                            text = when {
-                                !resultsVisible && selected -> context.getString(R.string.topic_poll_voted)
-                                resultsVisible && selected -> context.getString(R.string.topic_poll_voted_percent, percent)
-                                resultsVisible -> "$percent%"
-                                selected -> ""
-                                else -> context.getString(if (poll.multiple) R.string.topic_poll_select else R.string.topic_poll_vote)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = secondaryColor,
-                        )
-                    }
-                    if (resultsVisible) {
-                        LinearProgressIndicator(
-                            progress = { fraction.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-        if (!resultsVisible) {
-            Text(
-                text = context.getString(if (visibilityMode == PollResultVisibility.AfterVote) R.string.topic_poll_hidden_vote else R.string.topic_poll_hidden_close),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
+                emphasis = ChipEmphasis.HIGH,
+                enabled = enabled && changed && (retract || poll.ranked || selected.size in poll.minChoices..poll.maxChoices),
+                onClick = { writer.votePoll(poll, selected) },
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        val caption = when {
+            total != null -> stringResource(R.string.topic_poll_total, total)
+            poll.ranked && poll.selected.isNotEmpty() -> stringResource(R.string.topic_poll_voted)
+            poll.resultVisibility == PollResultVisibility.AfterVote -> stringResource(R.string.topic_poll_hidden_vote)
+            poll.resultVisibility == PollResultVisibility.AfterClose -> stringResource(R.string.topic_poll_hidden_close)
+            else -> null
+        }
+        if (caption != null) Text(caption, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        if (!poll.closed && poll.deadline != null) {
             Text(
-                text = when {
-                    poll.closed -> context.getString(R.string.topic_poll_closed_total, total)
-                    hasVoted -> context.getString(R.string.topic_poll_voted_total, total)
-                    else -> context.getString(R.string.topic_poll_participate, poll.commentCount)
-                },
+                stringResource(R.string.topic_poll_deadline, poll.deadline),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = visibilityLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
         }
     }

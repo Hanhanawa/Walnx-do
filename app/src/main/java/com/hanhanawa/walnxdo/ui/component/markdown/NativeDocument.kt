@@ -1,12 +1,14 @@
 package com.hanhanawa.walnxdo.ui.component.markdown
 
+import com.hanhanawa.walnxdo.model.previewText
+import com.hanhanawa.walnxdo.model.documentBody
+import com.hanhanawa.walnxdo.model.withEmojiGlyphs
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
@@ -25,7 +27,7 @@ internal class NativeDocument private constructor(
                 ?: return@mapIndexedNotNull null
             val tag = node.normalName()
             if (tag.length != 2 || tag[0] != 'h' || tag[1] !in '1'..'6') return@mapIndexedNotNull null
-            val title = node.text().trim().ifBlank { node.selectFirst("img[alt]")?.attr("alt").orEmpty() }
+            val title = node.previewText().trim()
             if (title.isBlank()) null else DocumentHeading(index, tag[1].digitToInt(), title)
         }
     }
@@ -35,11 +37,11 @@ internal class NativeDocument private constructor(
         var imageAlt = ""
         for (block in blocks) for (node in block) {
             val text = when (node) {
-                is TextNode -> node.text().trim()
+                is TextNode -> node.text().trim().withEmojiGlyphs()
                 is Element -> {
                     if (node.normalName() == "blockquote" || node.hasClass("quote")) continue
                     if (imageAlt.isBlank()) imageAlt = node.selectFirst("img[alt]")?.attr("alt").orEmpty()
-                    node.text()
+                    node.previewText()
                 }
                 else -> continue
             }
@@ -56,8 +58,8 @@ internal class NativeDocument private constructor(
             } else {
                 content
             }
-            val body = Jsoup.parseBodyFragment(html).body()
-            body.select("script,style,iframe,object,embed,form,textarea,select,button,math,audio,video,canvas,template,applet,noscript,dialog").remove()
+            val body = documentBody(html, mediaLinks = true)
+            body.prepareForumMarkup(isMarkdown && !escapeHtml)
             val blocks = documentBlocks(body.childNodes())
             val layout = DocumentLayout()
             blocks.forEachIndexed { index, block ->
@@ -105,7 +107,8 @@ private class DocumentLayout {
         if (element != null) {
             when (tag) {
                 "div", "section" -> {
-                    if ((tag != "div" || !element.hasClass("markdown-alert")) && appendContainer(element, containers)) return
+                    val keepBlock = tag == "div" && (element.hasClass("markdown-alert") || element.hasClass("poll"))
+                    if (!keepBlock && appendContainer(element, containers)) return
                 }
 
                 "ol", "ul" -> if (appendList(element, containers)) return
@@ -159,7 +162,7 @@ private class DocumentLayout {
     private fun indexNode(node: Node, blockIndex: Int, disclosures: List<Element>) {
         if (node !is Element) return
         indexAnchor(node, blockIndex, disclosures)
-        val isDisclosure = node.normalName() == "details"
+        val isDisclosure = node.normalName() == "details" || node.isInlineSpoiler()
         val summary = if (isDisclosure) node.children().firstOrNull { it.normalName() == "summary" } else null
         val nested = if (isDisclosure) disclosures + listOf(node) else disclosures
         for (child in node.childNodes()) indexNode(child, blockIndex, if (child === summary) disclosures else nested)
@@ -182,8 +185,11 @@ private val markdownExtensions = listOf(
     TaskListItemsExtension.create(),
 )
 private val markdownParser = Parser.builder().extensions(markdownExtensions).build()
-private val markdownRenderer = HtmlRenderer.builder().extensions(markdownExtensions).sanitizeUrls(true).build()
-private val restrictedMarkdownRenderer = HtmlRenderer.builder().extensions(markdownExtensions).sanitizeUrls(true).escapeHtml(true).build()
+private fun markdownRenderer(escape: Boolean) = HtmlRenderer.builder().extensions(markdownExtensions)
+    .softbreak("<br />\n").sanitizeUrls(true).escapeHtml(escape).build()
+
+private val markdownRenderer = markdownRenderer(false)
+private val restrictedMarkdownRenderer = markdownRenderer(true)
 
 private val blockTags = setOf(
     "address", "article", "aside", "blockquote", "center", "dd", "details", "div", "dl", "dt",
