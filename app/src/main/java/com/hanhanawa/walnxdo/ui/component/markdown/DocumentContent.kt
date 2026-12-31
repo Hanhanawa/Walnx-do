@@ -1,10 +1,13 @@
 package com.hanhanawa.walnxdo.ui.component.markdown
 
+import com.hanhanawa.walnxdo.ui.component.LocalPostPolls
+import com.hanhanawa.walnxdo.ui.component.PollContent
+
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.Offset
@@ -12,7 +15,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,11 +25,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -38,6 +41,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,8 +75,11 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Code
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
-import com.hanhanawa.walnxdo.ui.state.PrefValues
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,15 +87,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
+import com.hanhanawa.walnxdo.ui.component.AwaitPageResource
 import com.hanhanawa.walnxdo.ui.component.HorizontalDivider
 import com.hanhanawa.walnxdo.model.DocumentFormat
 import com.hanhanawa.walnxdo.model.DocumentNavigation
 import com.hanhanawa.walnxdo.model.ModuleReadme
+import com.hanhanawa.walnxdo.model.TopicPost
 import com.hanhanawa.walnxdo.model.navigation
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 
 internal val LocalDocumentWidth = compositionLocalOf { Dp.Unspecified }
+internal val LocalDocumentBlockExpansion = compositionLocalOf<((Boolean) -> Unit)?> { null }
 
 @Composable
 fun NativeDocumentContent(
@@ -122,8 +134,8 @@ internal fun NativeDocumentContent(document: NativeDocument, baseUrl: String?, m
 private const val SynchronousDocumentLimit = 4000
 
 // Cache the opening post's parse tree, not its per-card rendering state.
-internal class ReadingDocument(val markdown: String) {
-    val parsed by lazy { NativeDocument.parse(markdown, isMarkdown = true, lazy = true, escapeHtml = false) }
+internal class ReadingDocument(val content: String, val format: DocumentFormat) {
+    val parsed by lazy { NativeDocument.parse(content, isMarkdown = format == DocumentFormat.MARKDOWN) }
     var ready by mutableStateOf(false)
     var blockIndex = -1
         private set
@@ -145,8 +157,8 @@ internal class ReadingDocument(val markdown: String) {
 internal val LocalReadingDocument = compositionLocalOf<ReadingDocument?> { null }
 
 @Composable
-internal fun rememberReadingDocument(markdown: String?): ReadingDocument? {
-    val entry = remember(markdown) { markdown?.let(::ReadingDocument) }
+internal fun rememberReadingDocument(post: TopicPost?): ReadingDocument? {
+    val entry = remember(post?.content, post?.format) { post?.let { ReadingDocument(it.content, it.format) } }
     LaunchedEffect(entry) {
         if (entry == null) return@LaunchedEffect
         withContext(Dispatchers.Default) { entry.parsed }
@@ -159,14 +171,21 @@ internal fun rememberReadingDocument(markdown: String?): ReadingDocument? {
 internal fun rememberNativeDocument(content: String?, isMarkdown: Boolean = false, lazy: Boolean = false, policy: com.hanhanawa.walnxdo.model.DocumentPolicy = LocalDocumentPolicy.current): NativeDocument? {
     val escapeHtml = policy.escapeEmbeddedHtml
     val prepared = LocalReadingDocument.current
-    if (isMarkdown && lazy && !escapeHtml && prepared != null && prepared.markdown == content) {
-        return if (prepared.markdown.length <= SynchronousDocumentLimit || prepared.ready) prepared.parsed else null
+    if (lazy && !escapeHtml && prepared != null && prepared.content == content &&
+        (prepared.format == DocumentFormat.MARKDOWN) == isMarkdown
+    ) {
+        if (prepared.content.length > SynchronousDocumentLimit && !prepared.ready) {
+            AwaitPageResource(true)
+            return null
+        }
+        return prepared.parsed
     }
     // Parse short posts synchronously to avoid a first-frame height jump.
     val initial = remember(content, isMarkdown, lazy, escapeHtml) {
         content?.takeIf { it.length <= SynchronousDocumentLimit }?.let { NativeDocument.parse(it, isMarkdown, lazy, escapeHtml) }
     }
     var document by remember(content, isMarkdown, lazy, escapeHtml) { mutableStateOf(initial) }
+    AwaitPageResource(content != null && document == null)
     LaunchedEffect(content, isMarkdown, lazy, escapeHtml) {
         if (content != null && document == null) {
             document = withContext(Dispatchers.Default) { NativeDocument.parse(content, isMarkdown, lazy, escapeHtml) }
@@ -186,6 +205,8 @@ internal class DocumentRenderer(
     val follow: (String) -> Unit,
     private val requested: () -> DocumentRequest?,
 ) {
+    val revealedSpoilers = mutableStateMapOf<Element, Boolean>()
+
     @Composable
     fun requestFor(element: Element): DocumentRequest? = matching(element) { it.element === element }
 
@@ -222,7 +243,6 @@ data class DocumentPalette(
     val dark: Boolean,
     val highlight: Color,
     val onHighlight: Color,
-    val textScale: Float = 1f,
     val onLink: Color = Color.Unspecified,
 )
 
@@ -233,12 +253,7 @@ internal fun rememberDocumentRenderer(
     reveal: suspend (DocumentDestination) -> Unit = {},
 ): DocumentRenderer {
     val uriHandler = LocalUriHandler.current
-    val scale = LocalDocumentTextScale.current
-    val basePalette = LocalDocumentPalette.current
-    val palette = basePalette.copy(
-        body = basePalette.body.copy(fontSize = basePalette.body.fontSize * scale, lineHeight = basePalette.body.lineHeight * scale),
-        textScale = scale,
-    )
+    val palette = LocalDocumentPalette.current
     val scope = rememberCoroutineScope()
     val latestReveal by rememberUpdatedState(reveal)
     val codeSyntax = remember(document) { DocumentCodeSyntax() }
@@ -293,7 +308,6 @@ private fun String.toDocumentUri(baseUrl: String?): URI? = runCatching {
     if (baseUrl == null) target else URI(baseUrl).resolve(target)
 }.getOrNull()
 
-val LocalDocumentTextScale = compositionLocalOf { 1f }
 val LocalDocumentPalette = compositionLocalOf<DocumentPalette> { error("Document palette is required") }
 internal val LocalDocumentPolicy = compositionLocalOf<com.hanhanawa.walnxdo.model.DocumentPolicy> {
     com.hanhanawa.walnxdo.model.DocumentPolicy.PublicHttps()
@@ -307,8 +321,7 @@ private fun DocumentBlocks(
     modifier: Modifier = Modifier,
     spacing: Arrangement.Vertical? = null,
 ) {
-    val compact = LocalDocumentPreferences.current.compact
-    val resolvedSpacing = spacing ?: Arrangement.spacedBy(if (compact) 4.dp else 12.dp)
+    val resolvedSpacing = spacing ?: Arrangement.spacedBy(LocalDocumentPreferences.current.paragraphGap)
     Column(modifier, verticalArrangement = resolvedSpacing) {
         for (block in blocks) DocumentBlock(block, renderer, style)
     }
@@ -338,9 +351,7 @@ private fun DocumentBlock(
         BoxWithConstraints(modifier.fillMaxWidth()) {
             val image = rememberDocumentImage(floated, renderer.baseUrl, renderer.imageSelections, maxWidth * 0.55f, LocalDocumentWidth.current)
             val imageFirst = (floated.attr("align") == "left") == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-            val show = LocalDocumentPreferences.current.showImages
-            val openImage: (() -> Unit)? = blockActions?.takeIf { show }
-                ?.let { actions -> { actions.onOpenImage(image) } }
+            val openImage: (() -> Unit)? = blockActions?.let { actions -> { actions.onOpenImage(image) } }
             val compact = LocalDocumentPreferences.current.compact
             val floatGap = if (compact) 6.dp else 8.dp
             Row(horizontalArrangement = Arrangement.spacedBy(floatGap)) {
@@ -361,6 +372,33 @@ private fun DocumentBlock(
     val formatted = element.documentStyle(style)
     val prefs = LocalDocumentPreferences.current
     val blockModifier = modifier.then(Modifier.documentAnchor(element, renderer))
+    if (element.hasClass("poll") && element.hasAttr("data-poll-name") && element.closest("blockquote, aside.quote") == null) {
+        val poll = LocalPostPolls.current.firstOrNull { it.name == element.attr("data-poll-name") }
+        if (poll != null) {
+            PollContent(poll, blockModifier)
+            return
+        }
+    }
+    if (element.normalName() == "aside" && element.hasClass("quote")) {
+        val title = remember(element) { element.children().firstOrNull { it.hasClass("title") } }
+        val quote = remember(element) { element.children().firstOrNull { it.normalName() == "blockquote" } }
+        if (title != null && quote != null) {
+            DocumentQuote(
+                quote, renderer, quote.documentStyle(formatted).copy(color = renderer.palette.muted),
+                accent = null, modifier = blockModifier.documentAnchor(quote, renderer), title = title,
+            )
+            return
+        }
+    }
+    if (element.normalName() == "aside" && element.hasClass("onebox")) {
+        val repository = remember(element) {
+            element.selectFirst(".github-row:has(img.thumbnail) h3 a[href], .github-row:has(.github-repo-description) h3 a[href]")
+        }
+        if (repository != null) {
+            RepositoryCard(element, repository, renderer, blockModifier)
+            return
+        }
+    }
     when (element.normalName()) {
         "p", "summary" -> DocumentText(element.childNodes(), renderer, formatted, blockModifier)
 
@@ -374,14 +412,12 @@ private fun DocumentBlock(
                 level == 3 -> typography.titleSmall
                 else -> formatted.copy(fontWeight = if (level == 4) FontWeight.Bold else FontWeight.SemiBold)
             }
-            val textScale = if (level <= 3 || prefs.compact) renderer.palette.textScale else 1f
             Column(blockModifier.semantics { heading() }, verticalArrangement = Arrangement.spacedBy(if (prefs.compact) 2.dp else 6.dp)) {
                 DocumentText(
                     element.childNodes(),
                     renderer,
                     formatted.merge(headingStyle).copy(
-                        fontSize = maxOf(headingStyle.fontSize.value * textScale, formatted.fontSize.value).sp,
-                        lineHeight = maxOf(headingStyle.lineHeight.value * textScale, formatted.lineHeight.value).sp,
+                        fontSize = maxOf(headingStyle.fontSize.value, formatted.fontSize.value).sp,
                     ),
                 )
                 if (level <= 2 && !prefs.compact) DocumentRule(renderer)
@@ -479,8 +515,8 @@ private fun DocumentCodeBlock(
                 maxLines = if (prefs.compact) 3 else 4,
                 style = formatted.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = MaterialTheme.typography.labelMedium.fontSize * renderer.palette.textScale,
-                    lineHeight = MaterialTheme.typography.labelMedium.lineHeight * renderer.palette.textScale,
+                    fontSize = MaterialTheme.typography.labelMedium.fontSize,
+                    lineHeight = MaterialTheme.typography.labelMedium.lineHeight,
                     color = renderer.palette.muted,
                 ),
             )
@@ -491,17 +527,14 @@ private fun DocumentCodeBlock(
         }
         return
     }
-    val foldLimit = if (prefs.compact) minOf(prefs.codeFoldLines, 4) else prefs.codeFoldLines
-    val foldable = (prefs.foldCode || prefs.codeStyle == PrefValues.CodeFold || prefs.compact) && lines.size > foldLimit
+    val foldable = prefs.compact && lines.size > 4
     var expanded by rememberSaveable(element.id(), lines.size) { mutableStateOf(false) }
     val collapsed = foldable && !expanded
-    val scroll = rememberScrollState()
-    val wrap = prefs.codeStyle == PrefValues.CodeWrap || prefs.compact
     val codeBase = if (prefs.compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall
     val codeStyle = formatted.copy(
         fontFamily = FontFamily.Monospace,
-        fontSize = codeBase.fontSize * renderer.palette.textScale,
-        lineHeight = codeBase.lineHeight * renderer.palette.textScale,
+        fontSize = codeBase.fontSize,
+        lineHeight = codeBase.lineHeight,
         color = renderer.syntaxColors.text,
     )
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (prefs.compact) 2.dp else 4.dp)) {
@@ -521,16 +554,15 @@ private fun DocumentCodeBlock(
                     onLongClickLabel = stringResource(R.string.tools_copy_code),
                     onLongClick = { copySourceCode(context, raw) },
                 ))
-                .then(if (!wrap) Modifier.horizontalScroll(scroll) else Modifier)
                 .padding(if (prefs.compact) 6.dp else 8.dp),
         ) {
             if (collapsed) {
-                val code = remember(lines, foldLimit) { lines.take(foldLimit).joinToString("\n") }
-                BasicText(text = code, style = codeStyle, softWrap = wrap)
+                val code = remember(lines) { lines.take(4).joinToString("\n") }
+                BasicText(text = code, style = codeStyle)
             } else {
                 DocumentText(
                     element.childNodes(), renderer, codeStyle,
-                    preserveWhitespace = true, wrapCode = wrap,
+                    preserveWhitespace = true,
                     codeHighlights = renderer.codeSyntax.rememberHighlights(element),
                 )
             }
@@ -543,10 +575,12 @@ private fun DocumentCodeBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (foldable) {
+                    val onExpansion = LocalDocumentBlockExpansion.current
                     CodeAction(
                         if (expanded) stringResource(R.string.markdown_code_collapse) else stringResource(R.string.markdown_code_expand_all, lines.size),
                         renderer.palette.link,
                     ) {
+                        onExpansion?.invoke(!expanded)
                         expanded = !expanded
                     }
                 }
@@ -584,47 +618,269 @@ private fun alertColor(element: Element): Color {
 }
 
 @Composable
-private fun DocumentQuote(element: Element, renderer: DocumentRenderer, style: TextStyle, accent: Color?, modifier: Modifier = Modifier) {
+private fun RepositoryCard(element: Element, link: Element, renderer: DocumentRenderer, modifier: Modifier) {
+    val href = link.attr("href")
+    val source = remember(href) { href.toDocumentUri(renderer.baseUrl)?.host.orEmpty() }
+    val name = remember(link) { link.text().removePrefix("GitHub - ") }
+    val description = remember(element) { element.selectFirst(".github-repo-description")?.text().orEmpty() }
+    val palette = renderer.palette
+    Column(
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(palette.inset)
+            .clickable(role = Role.Button) { renderer.follow(href) }
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Rounded.Code, null, Modifier.size(16.dp), tint = palette.link)
+            AutoMarqueeText(source, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = palette.muted)
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(14.dp), tint = palette.link)
+        }
+        BasicText(name, style = palette.body.copy(color = palette.link, fontWeight = FontWeight.SemiBold))
+        if (description.isNotBlank()) {
+            BasicText(description, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted))
+        }
+    }
+}
+
+@Composable
+private fun DocumentQuoteTitle(title: Element, renderer: DocumentRenderer, style: TextStyle) {
+    val avatar = remember(title) {
+        title.children().firstOrNull { it.normalName() == "img" && !it.isDocumentEmoji() }
+    }
+    val category = remember(title) { title.selectFirst(".badge-category__wrapper, .badge-category") }
+    val label = remember(title) {
+        val content = title.selectFirst(".quote-title__text-content") ?: title
+        content.childNodes().filterNot { node ->
+            node === avatar || node === category || node is Element && node.hasClass("quote-controls")
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().documentAnchor(title, renderer).padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (avatar != null) {
+            val image = rememberDocumentImage(avatar, renderer.baseUrl, renderer.imageSelections, 16.dp, inlineIcon = true)
+            image.Content(Modifier.size(16.dp).clip(CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            DocumentText(label, renderer, style.copy(color = renderer.palette.link, fontWeight = FontWeight.SemiBold))
+            if (category == null) return@Column
+            val link = category.attr("href")
+            val icon = remember(category) {
+                category.selectFirst("svg, img")?.clone()?.apply {
+                    if (normalName() == "svg") attr("fill", "currentColor")
+                }
+            }
+            Row(
+                modifier = if (link.isBlank()) Modifier else Modifier.clickable { renderer.follow(link) },
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon != null) {
+                    val image = rememberDocumentImage(icon, renderer.baseUrl, renderer.imageSelections, 11.dp, currentColor = renderer.palette.muted, inlineIcon = true)
+                    if (image.available) image.Content(Modifier.size(11.dp))
+                }
+                BasicText(
+                    remember(category) { (category.selectFirst(".badge-category__name") ?: category).text() },
+                    style = MaterialTheme.typography.labelSmall.copy(color = renderer.palette.muted),
+                )
+            }
+        }
+    }
+}
+
+private enum class PreviewBlock { Images, Text, Measure }
+
+// Only skip layout for known content. Empty paragraphs and complex blocks still need measurement.
+private fun List<Node>.previewBlock(): PreviewBlock {
+    val root = singleOrNull() as? Element
+    val inline = if (root?.normalName() == "p") root.childNodes() else this
+    var images = false
+    for (node in inline) {
+        if (node is TextNode) {
+            if (node.wholeText.isNotBlank()) return PreviewBlock.Text
+            continue
+        }
+        if (node !is Element) return PreviewBlock.Measure
+        val element = if (node.normalName() == "a" && !node.hasAttr("dir")) {
+            node.childNodes().singleOrNull() as? Element
+        } else node
+        if (element?.isDocumentEmoji() == true) return PreviewBlock.Measure
+        when (element?.normalName()) {
+            "img", "picture", "svg" -> images = true
+            "br" -> continue
+            else -> return PreviewBlock.Measure
+        }
+    }
+    return if (images) PreviewBlock.Images else PreviewBlock.Measure
+}
+
+// Measure the same preview in both states. A tall block alone need not hide anything.
+@Composable
+internal fun DocumentPreview(
+    modifier: Modifier,
+    count: Int,
+    nodes: (Int) -> List<Node>,
+    lineLimit: Int,
+    gap: Dp = 0.dp,
+    expandedMarks: IntArray? = null,
+    onMeasured: (height: Int, overflow: Boolean, measured: Int) -> Unit,
+    content: @Composable (index: Int, width: Dp, maxLines: Int) -> Unit,
+) {
+    val clickableImages = LocalDocumentBlockActions.current != null
+    // Keep a stable preview budget for mixed text, quotes and images. Body text uses natural leading.
+    val typography = MaterialTheme.typography
+    val previewStyle = if (LocalDocumentPreferences.current.compact) typography.bodySmall else typography.bodyMedium
+    val lineHeight = with(LocalDensity.current) { previewStyle.lineHeight.roundToPx() }
+    val heightLimit = lineLimit * lineHeight
+    SubcomposeLayout(modifier) { constraints ->
+        val width = constraints.maxWidth.toDp()
+        val itemConstraints = Constraints(maxWidth = constraints.maxWidth)
+        val spacing = gap.roundToPx()
+        val blocks = ArrayList<Placeable>()
+        val minImageHeight = if (clickableImages) DocumentImageTouchSize.roundToPx() else 1
+        var inspected = 0
+
+        // Subcomposing a hidden image would also start its loader.
+        fun knownOverflow(remaining: Int): Boolean {
+            if (remaining >= minImageHeight) return false
+            inspected = blocks.size + 1
+            return when (nodes(blocks.size).previewBlock()) {
+                PreviewBlock.Images -> true
+                PreviewBlock.Text -> remaining <= 0
+                PreviewBlock.Measure -> false
+            }
+        }
+
+        fun nextBlock(): Placeable {
+            val index = blocks.size
+            val block = subcompose(index) { content(index, width, Int.MAX_VALUE) }.single().measure(itemConstraints)
+            blocks.add(block)
+            return block
+        }
+
+        val preview = ArrayList<Placeable>()
+        var height = 0
+        var overflow = false
+        while (blocks.size < count) {
+            val index = blocks.size
+            val top = height + if (preview.isEmpty()) 0 else spacing
+            val remaining = heightLimit - top
+            if (preview.isNotEmpty() && knownOverflow(remaining)) {
+                overflow = true
+                break
+            }
+            val block = nextBlock()
+            if (block.height == 0) continue
+            if (block.height <= remaining || count == 1 && nodes(index).previewBlock() == PreviewBlock.Images) {
+                preview.add(block)
+                height = top + block.height
+                continue
+            }
+
+            val lines = remaining / lineHeight
+            val excerpt = if (lines > 0) {
+                subcompose("excerpt-$index") { content(index, width, lines) }
+                    .singleOrNull()?.measure(itemConstraints)?.takeIf { it.height > 0 }
+            } else null
+            if (excerpt == null && preview.isNotEmpty()) {
+                overflow = true
+                break
+            }
+
+            overflow = excerpt != null && excerpt[ExcerptTruncated] != AlignmentLine.Unspecified
+            while (!overflow && blocks.size < count) {
+                overflow = knownOverflow(0) || nextBlock().height > 0
+            }
+            val last = if (overflow && excerpt != null) excerpt else block
+            preview.add(last)
+            height = top + last.height
+            break
+        }
+        onMeasured(height, overflow, maxOf(inspected, blocks.size))
+        if (expandedMarks == null) {
+            layout(constraints.maxWidth, height) {
+                var y = 0
+                for (item in preview) {
+                    item.placeRelative(0, y)
+                    y += item.height + spacing
+                }
+            }
+        } else {
+            val visibleCount = expandedMarks.lastIndex
+            while (blocks.size < visibleCount) nextBlock()
+            for (index in 0 until visibleCount) {
+                expandedMarks[index + 1] = expandedMarks[index] + blocks[index].height
+            }
+            layout(constraints.maxWidth, expandedMarks.last()) {
+                for (index in 0 until visibleCount) blocks[index].placeRelative(0, expandedMarks[index])
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DocumentExcerpt(nodes: List<Node>, renderer: DocumentRenderer, style: TextStyle, maxLines: Int) {
+    val element = nodes.singleOrNull() as? Element
+    if (element?.normalName() == "p") {
+        DocumentText(element.childNodes(), renderer, element.documentStyle(style), maxLines = maxLines)
+        return
+    }
+    if (nodes.none { it is Element && it.isDocumentBlock() }) {
+        DocumentText(nodes, renderer, style, maxLines = maxLines)
+    }
+}
+
+@Composable
+private fun DocumentQuote(
+    element: Element,
+    renderer: DocumentRenderer,
+    style: TextStyle,
+    accent: Color?,
+    modifier: Modifier = Modifier,
+    title: Element? = null,
+) {
     val blocks = remember(element) { documentBlocks(element.childNodes()) }
     val prefs = LocalDocumentPreferences.current
     val nested = remember(element) { element.parents().any { it.normalName() == "blockquote" } }
-    val card = prefs.quoteStyle == PrefValues.QuoteCard && !nested
-    val line = accent ?: renderer.palette.border
-    val limit = with(LocalDensity.current) { (style.lineHeight.toDp() * if (prefs.compact) 3 else 5).roundToPx() }
     var expanded by rememberSaveable(element.id()) { mutableStateOf(false) }
     var overflowing by remember(element) { mutableStateOf(false) }
-    val outer = if (card) {
-        Modifier.background(renderer.palette.inset, MaterialTheme.shapes.small).padding(if (prefs.compact) 5.dp else 8.dp)
-    } else if (!nested) {
-        Modifier.drawBehind {
-            val stroke = 2.dp.toPx()
-            val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - stroke
-            drawRect(line, Offset(x, 0f), androidx.compose.ui.geometry.Size(stroke, size.height))
-        }.padding(start = if (prefs.compact) 6.dp else 8.dp)
-    } else Modifier
-    Column(modifier.fillMaxWidth().then(outer)) {
-        Column(
-            modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                val content = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-                overflowing = !nested && content.height > limit
-                val height = if (expanded || nested) content.height else minOf(content.height, limit)
-                layout(content.width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) { content.placeRelative(0, 0) }
-            },
-            verticalArrangement = Arrangement.spacedBy(prefs.paragraphGap / 2),
-        ) {
-            for (block in blocks) {
-                val child = block.singleOrNull() as? Element
-                val titleStyle = if (accent != null && child?.hasClass("markdown-alert-title") == true) {
-                    style.copy(color = accent, fontWeight = FontWeight.SemiBold)
-                } else style
-                DocumentBlock(block, renderer, titleStyle)
+    val card = if (nested) Modifier else Modifier
+        .background(renderer.palette.inset, MaterialTheme.shapes.small)
+        .padding(if (prefs.compact) 5.dp else 8.dp)
+    Column(modifier.fillMaxWidth().then(card)) {
+        if (title != null) DocumentQuoteTitle(title, renderer, style)
+        val spacing = prefs.paragraphGap / 2
+        val body: @Composable (Int, Int) -> Unit = { index, lines ->
+            val block = blocks[index]
+            val child = block.singleOrNull() as? Element
+            val blockStyle = if (accent != null && child?.hasClass("markdown-alert-title") == true) {
+                style.copy(color = accent, fontWeight = FontWeight.SemiBold)
+            } else style
+            if (lines == Int.MAX_VALUE) DocumentBlock(block, renderer, blockStyle)
+            else DocumentExcerpt(block, renderer, blockStyle, lines)
+        }
+        if (expanded || nested) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
+                repeat(blocks.size) { body(it, Int.MAX_VALUE) }
+            }
+        } else {
+            DocumentPreview(
+                Modifier.fillMaxWidth(), blocks.size, blocks::get, if (prefs.compact) 3 else 5,
+                spacing, onMeasured = { _, more, _ -> overflowing = more },
+            ) { index, _, lines ->
+                if (lines == Int.MAX_VALUE) Box { body(index, lines) } else body(index, lines)
             }
         }
-        if (overflowing) {
+        if (!nested && (overflowing || expanded)) {
+            val onExpansion = LocalDocumentBlockExpansion.current
             CodeAction(
                 stringResource(if (expanded) R.string.markdown_quote_collapse else R.string.markdown_quote_expand),
                 renderer.palette.link,
-            ) { expanded = !expanded }
+            ) {
+                onExpansion?.invoke(!expanded)
+                expanded = !expanded
+            }
         }
     }
 }
@@ -640,12 +896,17 @@ private fun DocumentDetails(element: Element, renderer: DocumentRenderer, style:
     val blocks = remember(element, summary) { documentBlocks(element.childNodes().filterNot { it === summary }) }
     var expanded by rememberSaveable(element.id(), summary?.text(), element.hasAttr("open")) { mutableStateOf(element.hasAttr("open")) }
     val request = renderer.disclosureRequest(element)
-    LaunchedEffect(request) { if (request != null) expanded = true }
+    val onExpansion = LocalDocumentBlockExpansion.current
+    fun reveal() {
+        onExpansion?.invoke(true)
+        expanded = true
+    }
+    LaunchedEffect(request) { if (request != null) reveal() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (LocalDocumentPreferences.current.compact) 4.dp else 8.dp)) {
         Row(
             Modifier.fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
-                .clickable(role = Role.Button) { expanded = !expanded }
+                .clickable(role = Role.Button) { if (expanded) expanded = false else reveal() }
                 .semantics {
                     if (expanded) {
                         collapse {
@@ -654,7 +915,7 @@ private fun DocumentDetails(element: Element, renderer: DocumentRenderer, style:
                         }
                     } else {
                         expand {
-                            expanded = true
+                            reveal()
                             true
                         }
                     }
@@ -665,7 +926,12 @@ private fun DocumentDetails(element: Element, renderer: DocumentRenderer, style:
         ) {
             BasicText(if (expanded) "\u25BE" else "\u25B8", style = style.copy(color = renderer.palette.muted))
             if (summary == null) {
-                BasicText(stringResource(R.string.markdown_info), style = style)
+                val label = when {
+                    !element.hasClass("spoiler") -> R.string.markdown_info
+                    expanded -> R.string.markdown_spoiler_hide
+                    else -> R.string.markdown_spoiler_show
+                }
+                BasicText(stringResource(label), style = style)
             } else {
                 DocumentText(summary.childNodes(), renderer, summary.documentStyle(style), Modifier.weight(1f).documentAnchor(summary, renderer))
             }

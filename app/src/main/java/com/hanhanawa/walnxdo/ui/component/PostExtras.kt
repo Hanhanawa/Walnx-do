@@ -1,5 +1,7 @@
 package com.hanhanawa.walnxdo.ui.component
 
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
+import com.hanhanawa.walnxdo.model.boostContentKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +75,6 @@ import com.hanhanawa.walnxdo.model.PostBoostGroup
 import com.hanhanawa.walnxdo.model.PostRelatedLink
 import com.hanhanawa.walnxdo.model.groupBoostsByContent
 import com.hanhanawa.walnxdo.ui.navigation.LocalWebLinks
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 
 private const val RelatedLinksMaxCollapsed = 5
@@ -80,17 +82,7 @@ private const val RelatedLinksMaxCollapsed = 5
 private const val BoostCollapsedMaxLines = 2
 
 private val BoostChipSpacing = 3.dp
-private val BoostTouchHeight = PostCardDefaults.TouchSize
-private val BoostVisualHeight = 40.dp
-private val BoostAvatarSize = 20.dp
-private val BoostAvatarStep = 10.dp
-private val BoostChipStartPadding = 4.dp
-private val BoostChipNoAvatarStartPadding = 8.dp
-private val BoostChipEndPadding = 5.dp
-private val BoostChipVerticalPadding = 3.dp
-private val BoostChipItemSpacing = 3.dp
-private val BoostCountHorizontalPadding = 4.dp
-private val BoostArrowSize = 12.dp
+private val BoostAvatarSize = 24.dp
 
 private fun formatClicks(count: Int): String =
     if (count >= 1000) "${(count / 1000f * 10).toInt() / 10f}k" else count.toString()
@@ -313,28 +305,38 @@ private fun PostRelatedLinkRow(
 fun PostBoostList(
     boosts: List<PostBoost>,
     modifier: Modifier = Modifier,
+    scale: Float = 1f,
     postId: Long = 0L,
     onOpenUser: (String) -> Unit = {},
     onReplyBoost: ((String, String) -> Unit)? = null,
     onFeedback: ((String) -> Unit)? = null,
-    onAddBoost: (() -> Unit)? = null,
 ) {
     val groups = remember(boosts) { groupBoostsByContent(boosts) }
     if (groups.isEmpty()) return
     var showAllRows by rememberSaveable(boosts) { mutableStateOf(false) }
     var selectedContent by rememberSaveable(boosts) { mutableStateOf<String?>(null) }
-    val showAvatars = AppPreferences.showAvatars
+    val resize = LocalPostResize.current
+    val itemKey = "post-$postId"
+    val animate = !LocalReduceMotion.current
     AnimatedPostRows(showAllRows) { expanded, interactive ->
+        if (expanded && animate) {
+            DisposableEffect(resize, itemKey) {
+                onDispose { resize?.release(itemKey) }
+            }
+        }
         BoostRows(
             groups = groups,
-            modifier = modifier,
+            modifier = modifier.padding(horizontal = 4.dp * scale),
             expanded = expanded,
-            chip = { group ->
-                BoostChip(group, showAvatars, interactive) { selectedContent = group.content }
+            chip = { group, compact ->
+                BoostChip(group, interactive, compact, scale) { selectedContent = group.content }
             },
-            control = { BoostControlChip(expanded, interactive) { showAllRows = !expanded } },
-            onAddBoost = onAddBoost,
-            interactive = interactive,
+            control = {
+                BoostControlChip(expanded, interactive, scale) {
+                    if (expanded) resize?.start(itemKey, animate)
+                    showAllRows = !expanded
+                }
+            },
         )
     }
 
@@ -342,6 +344,7 @@ fun PostBoostList(
     if (selectedGroup != null) {
         BoostUsersDialog(
             group = selectedGroup,
+            boosts = boosts.filter { boostContentKey(it.content) == selectedGroup.content },
             postId = postId,
             onDismiss = { selectedContent = null },
             onOpenUser = { username ->
@@ -383,16 +386,13 @@ internal fun AnimatedPostRows(
     }
 }
 
-// Reserve room for both Expand and Post on the last line.
 @Composable
 private fun BoostRows(
     groups: List<PostBoostGroup>,
     modifier: Modifier,
     expanded: Boolean,
-    chip: @Composable (PostBoostGroup) -> Unit,
+    chip: @Composable (PostBoostGroup, Boolean) -> Unit,
     control: @Composable () -> Unit,
-    onAddBoost: (() -> Unit)?,
-    interactive: Boolean,
 ) {
     SubcomposeLayout(modifier.fillMaxWidth()) { bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
@@ -411,39 +411,34 @@ private fun BoostRows(
         }
         var overflow = false
         for (group in groups) {
-            val item = subcompose(group.content) { chip(group) }.single().measure(loose)
+            val item = subcompose(group.content) { chip(group, false) }.single().measure(loose)
             if (rows.size == BoostCollapsedMaxLines && !fits(item)) {
                 overflow = true
                 if (!expanded) break
             }
             append(item)
         }
-        val controlBounds = when {
-            onAddBoost == null -> loose
-            else -> loose.copy(maxWidth = (bounds.maxWidth - gap).coerceAtLeast(0) / 2)
-        }
-        val add = onAddBoost?.let { onClick ->
-            subcompose(R.string.topic_boost_publish) {
-                PostActionButton(
-                    icon = Icons.Rounded.RocketLaunch,
-                    label = stringResource(R.string.topic_boost_publish),
-                    enabled = interactive,
-                    onClick = onClick,
-                )
-            }.single().measure(controlBounds)
-        }
-        if (add != null && rows.size == BoostCollapsedMaxLines && !fits(add)) overflow = true
         if (overflow) {
-            val button = subcompose(Unit, control).single().measure(controlBounds)
-            val controlsWidth = button.width + (add?.let { gap + it.width } ?: 0)
-            while (!expanded && used > 0 && used + gap + controlsWidth > bounds.maxWidth) {
-                val row = rows.last()
+            val button = subcompose(Unit, control).single().measure(loose)
+            val room = bounds.maxWidth - gap - button.width
+            val row = rows.last()
+            while (row.size > 1 && used > room) {
                 val last = row.removeAt(row.lastIndex)
-                used -= last.width + if (row.isEmpty()) 0 else gap
+                if (expanded) {
+                    rows.add(mutableListOf(last))
+                    used = last.width
+                    break
+                }
+                used -= last.width + gap
+            }
+            if (used > room && room >= PostCardDefaults.TouchSize.roundToPx()) {
+                val group = groups[rows.sumOf { it.size } - 1]
+                val compact = subcompose(group) { chip(group, true) }.single().measure(loose.copy(maxWidth = room))
+                rows.last()[0] = compact
+                used = compact.width
             }
             append(button)
         }
-        if (add != null) append(add)
         val heights = rows.map { row -> row.maxOf { it.height } }
         layout(bounds.maxWidth, heights.sum()) {
             var y = 0
@@ -462,11 +457,13 @@ private fun BoostRows(
 @Composable
 private fun BoostChip(
     group: PostBoostGroup,
-    showAvatars: Boolean,
     enabled: Boolean,
+    compact: Boolean,
+    scale: Float,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val diameter = PostCardDefaults.ActionDiameter * scale
     val multi = group.count > 1
     val firstUser = group.users.first()
     CompactPillButton(
@@ -477,34 +474,28 @@ private fun BoostChip(
         containerColor = scheme.surfaceContainerLow,
         contentColor = scheme.onSurface,
         onLongClick = onClick,
-        visualHeight = BoostVisualHeight,
-        touchHeight = BoostTouchHeight,
+        visualHeight = diameter,
+        touchHeight = diameter + PostCardDefaults.spacing,
         horizontalPadding = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(
-                start = if (showAvatars) BoostChipStartPadding else BoostChipNoAvatarStartPadding,
-                end = BoostChipEndPadding,
-                top = BoostChipVerticalPadding,
-                bottom = BoostChipVerticalPadding,
-            ),
+            modifier = Modifier.padding(start = 4.dp * scale, end = 6.dp * scale),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BoostChipItemSpacing),
+            horizontalArrangement = Arrangement.spacedBy(3.dp * scale),
         ) {
-            if (showAvatars) {
-                if (multi) {
-                    BoostAvatarStack(users = group.users)
-                } else {
-                    WearAvatar(
-                        name = firstUser,
-                        size = BoostAvatarSize,
-                        description = stringResource(R.string.avatar_named, firstUser),
-                    )
-                }
+            if (multi && !compact) {
+                BoostAvatarStack(users = group.users, scale = scale)
+            } else {
+                WearAvatar(
+                    name = firstUser,
+                    size = BoostAvatarSize * scale,
+                    description = stringResource(R.string.avatar_named, firstUser),
+                )
             }
             AutoMarqueeText(
                 text = group.content,
                 modifier = Modifier.weight(1f, fill = false),
+                expandWhenReduced = false,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurface,
             )
@@ -512,7 +503,7 @@ private fun BoostChip(
                 Box(
                     modifier = Modifier
                         .background(scheme.surfaceContainerHigh, CircleShape)
-                        .padding(horizontal = BoostCountHorizontalPadding, vertical = 2.dp),
+                        .padding(horizontal = 4.dp * scale, vertical = 2.dp * scale),
                     contentAlignment = Alignment.Center,
                 ) {
                     AutoMarqueeText(
@@ -524,35 +515,39 @@ private fun BoostChip(
                         color = scheme.onSurface,
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(BoostArrowSize),
-                    tint = scheme.onSurfaceVariant,
-                )
+                if (!compact) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp * scale),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BoostAvatarStack(users: List<String>) {
+private fun BoostAvatarStack(users: List<String>, scale: Float) {
     val scheme = MaterialTheme.colorScheme
     val visible = users.take(3)
     val count = visible.size.coerceAtLeast(1)
-    val totalWidth = BoostAvatarSize + BoostAvatarStep * (count - 1)
+    val size = BoostAvatarSize * scale
+    val step = size / 2
+    val totalWidth = size + step * (count - 1)
     Box(
         modifier = Modifier
             .width(totalWidth)
-            .height(BoostAvatarSize),
+            .height(size),
     ) {
         visible.forEachIndexed { index, user ->
             WearAvatar(
                 name = user,
-                size = BoostAvatarSize,
+                size = size,
                 description = stringResource(R.string.avatar_named, user),
-                modifier = Modifier.offset(x = BoostAvatarStep * index)
-                    .border(1.5.dp, scheme.surfaceContainer, CircleShape),
+                modifier = Modifier.offset(x = step * index)
+                    .border(1.5.dp * scale, scheme.surfaceContainer, CircleShape),
             )
         }
     }
@@ -562,9 +557,11 @@ private fun BoostAvatarStack(users: List<String>) {
 private fun BoostControlChip(
     expanded: Boolean,
     enabled: Boolean,
+    scale: Float,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val diameter = PostCardDefaults.ActionDiameter * scale
     val action = stringResource(if (expanded) R.string.post_boost_collapse else R.string.post_boost_expand)
     CompactPillButton(
         onClick = onClick,
@@ -573,15 +570,15 @@ private fun BoostControlChip(
         shape = ButtonDefaults.shape,
         containerColor = scheme.surfaceContainerLow,
         contentColor = scheme.onSurfaceVariant,
-        visualHeight = BoostVisualHeight,
-        touchHeight = BoostTouchHeight,
+        visualHeight = diameter,
+        reserveTouchTarget = false,
         horizontalPadding = 0.dp,
     ) {
-        Box(Modifier.size(BoostVisualHeight), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = if (expanded) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = action,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp * scale),
             )
         }
     }
@@ -591,17 +588,20 @@ private fun BoostControlChip(
 @Composable
 private fun BoostUsersDialog(
     group: PostBoostGroup,
+    boosts: List<PostBoost>,
     postId: Long,
     onDismiss: () -> Unit,
     onOpenUser: (String) -> Unit,
     onReplyBoost: ((String, String) -> Unit)?,
     onFeedback: (String) -> Unit,
 ) {
+    val writer = LocalForumActions.current
     val exit = key(group.content) {
         rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
     }
     var selectedUser by remember(group.content) { mutableStateOf<String?>(null) }
     LongPressMenuPage(
+        icon = Icons.Rounded.RocketLaunch,
         title = stringResource(R.string.post_boost_title, group.count),
         message = group.content,
         onDismissRequest = exit.cancel,
@@ -633,6 +633,7 @@ private fun BoostUsersDialog(
     }
     selectedUser?.let { username ->
         val isMine = username.equals(LocalForumStore.currentUsername, ignoreCase = true)
+        val boostId = boosts.firstOrNull { it.users.contains(username) }?.id
         val reported = LocalForumStore.isBoostReported(postId, username)
         val replyLabel = stringResource(R.string.post_reply)
         val boostDialogTitle = stringResource(R.string.post_boost_dialog_title, username)
@@ -671,7 +672,7 @@ private fun BoostUsersDialog(
                         onOpenUser(username)
                     },
                 )
-                if (isMine) {
+                if (writer.writable && isMine && boostId != null) {
                     add(
                         DialogAction(
                             Icons.AutoMirrored.Rounded.Undo,
@@ -679,21 +680,24 @@ private fun BoostUsersDialog(
                             recallSecondary,
                             destructive = true,
                         ) {
-                            LocalForumStore.recallBoostUser(postId, group.content, username)
-                            selectedUser = null
-                            onFeedback(recallDone)
+                            writer.recallBoost(postId, boostId, group.content, username) {
+                                selectedUser = null
+                                onFeedback(recallDone)
+                            }
                         },
                     )
-                } else {
+                } else if (writer.writable && !isMine && boostId != null && writer.boostFlags.isNotEmpty()) {
                     add(
                         DialogAction(
                             Icons.Rounded.Gavel,
                             if (reported) reportAgainLabel else reportLabel,
                             reportSecondary,
                         ) {
-                            LocalForumStore.reportBoostUser(postId, username)
-                            selectedUser = null
-                            onFeedback(reportDone)
+                            writer.flagBoost(boostId) {
+                                LocalForumStore.reportBoostUser(postId, username)
+                                selectedUser = null
+                                onFeedback(reportDone)
+                            }
                         },
                     )
                 }

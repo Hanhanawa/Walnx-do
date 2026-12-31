@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.component
 
+import com.hanhanawa.walnxdo.ui.state.message
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -22,7 +23,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddReaction
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -66,9 +69,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.material3.AlertDialogContent
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
@@ -77,12 +80,15 @@ import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
 import com.hanhanawa.walnxdo.model.ReactionGroup
+import com.hanhanawa.walnxdo.model.emojiGlyph
 import com.hanhanawa.walnxdo.model.reactionGlyphs
 import com.hanhanawa.walnxdo.model.reactionId
 import com.hanhanawa.walnxdo.model.reactionUserCount
 
 internal val LocalReactionImages = compositionLocalOf<Map<String, Bitmap?>> { emptyMap() }
+internal val LocalReactionSources = compositionLocalOf<Set<String>?> { emptySet() }
 
 private val bundledReactions = mapOf(
     "heart" to R.drawable.emoji_u2764,
@@ -99,16 +105,16 @@ private val bundledReactions = mapOf(
 
 @Composable
 private fun reactionPalette(): List<String> {
-    val images = LocalReactionImages.current
-    return remember(images) {
-        images.keys.ifEmpty { bundledReactions.keys }.map { reactionGlyphs[it] ?: it }
+    val sources = LocalReactionSources.current.orEmpty()
+    return remember(sources) {
+        sources.ifEmpty { bundledReactions.keys }.map { reactionGlyphs[it] ?: it }
     }
 }
 
 @Composable
 internal fun reactionLabel(emoji: String): String = when (emoji) {
     "🫪" -> stringResource(R.string.reaction_distorted_face)
-    else -> emoji
+    else -> emojiGlyph(emoji.removeSurrounding(":")) ?: emoji
 }
 
 @Composable
@@ -118,67 +124,57 @@ internal fun ReactionEmoji(emoji: String, modifier: Modifier = Modifier, size: D
     val bitmap = images[id]
     val bundled = bundledReactions[id]
     val label = reactionLabel(emoji)
+    if (bundled == null && id !in images) {
+        val sources = LocalReactionSources.current
+        AwaitPageResource(sources?.contains(id) ?: (emojiGlyph(id) == null))
+    }
     when {
         bitmap != null -> Image(bitmap.asImageBitmap(), label, modifier.size(size))
         bundled != null -> Image(painterResource(bundled), label, modifier.size(size))
-        id in images && id !in reactionGlyphs -> Icon(Icons.Rounded.AddReaction, label, modifier.size(size))
-        else -> Text(emoji, modifier, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+        id in images && label == emoji && id !in reactionGlyphs -> Icon(Icons.Rounded.AddReaction, label, modifier.size(size))
+        else -> Text(label, modifier, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
     }
 }
 
-internal object ReactionPillDefaults {
-    val VisualHeight = 30.dp
-    val ChatVisualHeight = 28.dp
-    val TouchHeight = 48.dp
-    val HorizontalPadding = 10.dp
-    val ChatHorizontalPadding = 8.dp
-    val EmojiGap = 4.dp
-    val RowHorizontalSpacing = 7.dp
-    val RowVerticalSpacing = 7.dp
-}
+private val EmojiGap = 4.dp
 
 @Composable
 internal fun ReactionChip(
-    emoji: String,
-    count: Int,
-    mine: Boolean,
+    group: ReactionGroup,
+    outgoing: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    visualHeight: Dp = ReactionPillDefaults.VisualHeight,
-    touchHeight: Dp = ReactionPillDefaults.TouchHeight,
-    horizontalPadding: Dp = ReactionPillDefaults.HorizontalPadding,
-    containerColor: Color? = null,
-    contentColor: Color? = null,
-    borderColor: Color? = null,
+    onLongClick: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val resolvedContainer = if (mine) scheme.primaryContainer else containerColor ?: scheme.surfaceContainerHigh
-    val resolvedContent = if (mine) scheme.onPrimaryContainer else contentColor ?: scheme.onSurfaceVariant
-    val resolvedBorder = if (mine) scheme.primary else borderColor ?: scheme.outlineVariant.copy(alpha = 0.55f)
-    val actionLabel = stringResource(
-        if (mine) R.string.reaction_remove else R.string.reaction_add,
-        reactionLabel(emoji),
-    )
+    val mine = group.containsUser(LocalForumStore.currentUsername)
+    val label = reactionLabel(group.emoji)
+    val content = if (mine) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val outline = when {
+        mine -> scheme.primary
+        outgoing -> scheme.primary.copy(alpha = 0.55f)
+        else -> scheme.outlineVariant.copy(alpha = 0.55f)
+    }
     CompactPillButton(
         onClick = onClick,
-        modifier = modifier,
-        onClickLabel = actionLabel,
+        onClickLabel = stringResource(if (mine) R.string.reaction_remove else R.string.reaction_add, label),
         onLongClick = onLongClick,
-        onLongClickLabel = stringResource(R.string.reaction_view_users, reactionLabel(emoji)),
-        shape = ButtonDefaults.shape,
-        containerColor = resolvedContainer,
-        contentColor = resolvedContent,
-        border = BorderStroke(1.dp, resolvedBorder),
-        visualHeight = visualHeight,
-        touchHeight = touchHeight,
-        horizontalPadding = horizontalPadding,
+        onLongClickLabel = stringResource(R.string.reaction_view_users, label),
+        containerColor = when {
+            mine -> scheme.primaryContainer
+            outgoing -> scheme.surfaceContainerLow
+            else -> scheme.surfaceContainerHigh
+        },
+        contentColor = content,
+        border = BorderStroke(1.dp, outline),
+        visualHeight = PostCardDefaults.ActionDiameter,
+        touchHeight = PostCardDefaults.ActionDiameter + PostCardDefaults.spacing,
+        horizontalPadding = 6.dp,
     ) {
-        ReactionEmoji(emoji)
-        Spacer(Modifier.width(ReactionPillDefaults.EmojiGap))
+        ReactionEmoji(group.emoji)
+        Spacer(Modifier.width(EmojiGap))
         AutoMarqueeText(
-            text = count.toString(),
-            color = resolvedContent,
+            text = group.count.toString(),
+            color = content,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Medium,
                 fontFeatureSettings = "tnum",
@@ -204,15 +200,19 @@ internal fun ChatQuickReactions(
             quick.take(visible).forEach { emoji ->
                 val mine = groups.any { it.emoji == emoji && it.containsUser(LocalForumStore.currentUsername) }
                 val label = stringResource(if (mine) R.string.reaction_remove else R.string.reaction_add, reactionLabel(emoji))
+                val interactions = remember { MutableInteractionSource() }
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = label) { onSelect(emoji) }
+                    Modifier.size(48.dp)
+                        .clickable(interactions, indication = null, role = Role.Button, onClickLabel = label) { onSelect(emoji) }
                         .semantics { selected = mine },
                     contentAlignment = Alignment.Center,
                 ) {
                     ReactionEmoji(
                         emoji,
-                        modifier = Modifier.background(if (mine) scheme.primaryContainer else scheme.surfaceContainer, CircleShape).padding(7.dp),
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (mine) scheme.primaryContainer else scheme.surfaceContainer)
+                            .indication(interactions, LocalIndication.current)
+                            .padding(7.dp),
                         size = 22.dp,
                     )
                 }
@@ -262,7 +262,7 @@ internal fun EmojiReactionPicker(
         }
     }
     if (drag == null) {
-        Dialog(visible = true, onDismissRequest = exit.confirm, modifier = exit.modifier) { content() }
+        FullScreenDialog(onDismissRequest = exit.confirm, modifier = exit.modifier) { content() }
         return
     }
     DisposableEffect(drag) {
@@ -361,12 +361,44 @@ internal fun pickerSlots(count: Int, round: Boolean): List<Pair<Float, Float>> {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReactionUsersDialog(
+internal fun ReactionUsersDialog(
     groups: List<ReactionGroup>,
+    request: ForumRequest? = null,
     initialEmoji: String? = null,
     onDismiss: () -> Unit,
+    onOpenUser: (String) -> Unit,
+) {
+    LaunchedEffect(request) { request?.open() }
+    request?.load?.failure?.let { error ->
+        ErrorDialog(
+            title = stringResource(R.string.load_failed),
+            message = stringResource(error.message),
+            onDismiss = onDismiss,
+            confirmLabel = stringResource(R.string.network_retry),
+            onConfirm = request::next,
+        )
+        return
+    }
+    val exit = key(groups, initialEmoji) {
+        rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
+    }
+    FullScreenDialog(onDismissRequest = exit.confirm, modifier = exit.modifier) {
+        if (request?.pageLoading(groups.any { it.users.isNotEmpty() }) == true) {
+            ScreenList(isLoading = true) {}
+            return@FullScreenDialog
+        }
+        ReactionUsersContent(groups, request, initialEmoji, exit, onOpenUser)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReactionUsersContent(
+    groups: List<ReactionGroup>,
+    request: ForumRequest?,
+    initialEmoji: String?,
+    exit: DialogExit,
     onOpenUser: (String) -> Unit,
 ) {
     val usableGroups = remember(groups) {
@@ -401,14 +433,14 @@ fun ReactionUsersDialog(
             ?.map { ReactionUserEntry(it, selectedGroup) }
             .orEmpty()
     }
-    val exit = key(usableGroups, initialEmoji) {
-        rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
-    }
-    LongPressMenuPage(
-        title = stringResource(R.string.reaction_users_title),
-        onDismissRequest = exit.confirm,
-        modifier = exit.modifier,
-    ) { spec ->
+    val spec = rememberListTransformationSpec()
+    AlertDialogContent(
+        transformationSpec = spec,
+        verticalArrangement = DialogVerticalArrangement,
+        contentPadding = { dialogStackPadding(it) },
+        icon = { DialogIcon(Icons.Rounded.AddReaction) },
+        title = { AutoMarqueeText(stringResource(R.string.reaction_users_title), maxLines = 2) },
+    ) {
         item(key = "reaction-user-tabs") {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -430,7 +462,7 @@ fun ReactionUsersDialog(
                 }
             }
         }
-        if (displayEntries.isEmpty()) {
+        if (displayEntries.isEmpty() && request?.settled != false) {
             item(key = "reaction-users-empty") {
                 EmptyState(spec, Icons.Rounded.Favorite, stringResource(R.string.reaction_users_empty))
             }
@@ -477,7 +509,7 @@ private fun ReactionGroupTab(
     ) {
         if (emoji != null) {
             ReactionEmoji(emoji, size = 16.dp)
-            Spacer(Modifier.width(ReactionPillDefaults.EmojiGap))
+            Spacer(Modifier.width(EmojiGap))
         }
         AutoMarqueeText(
             text = label,
@@ -496,7 +528,7 @@ internal fun TransformingLazyColumnItemScope.ReactionUserRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val user = LocalForumStore.users.firstOrNull { it.username.equals(username, ignoreCase = true) }
+    val user = LocalForumStore.user(username)
     val displayName = user?.displayName?.takeIf { it.isNotBlank() } ?: username
     val showUsername = !displayName.equals(username, ignoreCase = true)
     val round = LocalConfiguration.current.isScreenRound
@@ -511,9 +543,7 @@ internal fun TransformingLazyColumnItemScope.ReactionUserRow(
             containerColor = scheme.surfaceContainer,
             contentColor = scheme.onSurface,
         ),
-        icon = {
-            UserAvatar(username, size = 28.dp)
-        },
+        icon = { UserAvatar(username, size = 28.dp, userId = user?.id) },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(modifier = Modifier.weight(1f)) {

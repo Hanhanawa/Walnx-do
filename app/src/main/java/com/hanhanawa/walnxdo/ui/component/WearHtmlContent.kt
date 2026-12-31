@@ -4,25 +4,27 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.wear.compose.material3.Dialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountTree
 import com.hanhanawa.walnxdo.ui.component.markdown.CodeBlockViewer
 import com.hanhanawa.walnxdo.ui.component.markdown.DocumentContentState
 import com.hanhanawa.walnxdo.ui.component.markdown.DocumentImage
 import com.hanhanawa.walnxdo.ui.component.markdown.DocumentImageViewer
 import com.hanhanawa.walnxdo.ui.component.markdown.LocalReadingDocument
+import com.hanhanawa.walnxdo.ui.component.markdown.isDocumentEmoji
 import com.hanhanawa.walnxdo.ui.component.markdown.readingRows
 import com.hanhanawa.walnxdo.ui.screen.topic.TableRowsScreen
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.unit.Constraints
+import com.hanhanawa.walnxdo.ui.component.markdown.DocumentPreview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -43,7 +45,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
@@ -55,12 +59,9 @@ import com.hanhanawa.walnxdo.ui.component.markdown.DocumentPreferences
 import com.hanhanawa.walnxdo.ui.component.markdown.LocalDocumentBlockActions
 import com.hanhanawa.walnxdo.ui.component.markdown.LocalDocumentPalette
 import com.hanhanawa.walnxdo.ui.component.markdown.LocalDocumentPreferences
-import com.hanhanawa.walnxdo.ui.component.markdown.LocalDocumentTextScale
 import com.hanhanawa.walnxdo.ui.component.markdown.rememberDocumentContentState
 import com.hanhanawa.walnxdo.ui.navigation.LocalWebLinks
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import android.widget.Toast
-import com.hanhanawa.walnxdo.ui.state.PrefValues
 import org.jsoup.nodes.Element
 
 // Track the heading's coordinates, not a past scroll offset.
@@ -68,27 +69,9 @@ class HeadingAnchor(val postId: Long, val index: Int) {
     internal var coordinates by mutableStateOf<LayoutCoordinates?>(null)
 }
 
-// Use the same type scale for text and collapsed height.
 @Composable
-internal fun markdownBodyStyle(compact: Boolean, insetByCard: Boolean): TextStyle {
-    val typography = MaterialTheme.typography
-    val body = when {
-        compact && !insetByCard -> typography.bodyExtraSmall
-        compact || AppPreferences.fontSize == PrefValues.FontSmall -> typography.bodySmall
-        AppPreferences.fontSize == PrefValues.FontExtraLarge -> typography.bodyLarge.copy(
-            fontSize = typography.titleLarge.fontSize,
-            lineHeight = typography.titleLarge.lineHeight,
-        )
-        AppPreferences.fontSize == PrefValues.FontLarge -> typography.bodyLarge
-        else -> typography.bodyMedium
-    }
-    if (compact) return body
-    return when (AppPreferences.lineHeight) {
-        PrefValues.LineCompact -> body.copy(lineHeight = body.lineHeight * 0.94f)
-        PrefValues.LineLoose -> body.copy(lineHeight = body.lineHeight * 1.18f)
-        else -> body
-    }
-}
+internal fun postPreviewStyle(): TextStyle =
+    MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = TextUnit.Unspecified)
 
 @Composable
 fun WearHtmlContent(
@@ -100,18 +83,34 @@ fun WearHtmlContent(
     maxImageHeight: Dp? = null,
     maxImageWidth: Dp? = null,
     insetByCard: Boolean = false,
-    previewHeightPx: Int? = null,
+    previewLines: Int? = null,
+    expanded: Boolean = false,
+    onPreviewMeasured: (height: Int, overflow: Boolean) -> Unit = { _, _ -> },
     itemKey: String? = null,
+    format: DocumentFormat = DocumentFormat.MARKDOWN,
+    loadPostImages: Boolean = false,
+    bodyStyle: TextStyle? = null,
 ) {
     MarkdownDocument(
         markdown, compact, insetByCard, onOpenMermaid, maxImageHeight, maxImageWidth,
+        format = format,
+        loadPostImages = loadPostImages,
+        bodyStyle = bodyStyle,
     ) { nativeDocument, horizontal ->
         val colors = MaterialTheme.colorScheme
         if (nativeDocument != null) {
             val itemCount = nativeDocument.itemCount
+            // A single text/emoji paragraph can wrap to its content without a page viewport.
+            if (bodyStyle != null && itemCount == 1 && previewLines == null && headingAnchor == null) {
+                val paragraph = nativeDocument.previewNodes(0).singleOrNull() as? Element
+                if (paragraph?.normalName() == "p" && paragraph.children().all { it.isDocumentEmoji() || it.normalName() == "br" }) {
+                    nativeDocument.Item(0, Dp.Unspecified, modifier.width(IntrinsicSize.Max), verticalEdgePadding = 0.dp)
+                    return@MarkdownDocument
+                }
+            }
             val target = headingAnchor?.let { nativeDocument.itemForBlock(it.index) }
             val contentModifier = modifier.fillMaxWidth().padding(horizontal = horizontal)
-            val block: @Composable (Int, Dp) -> Unit = { index, width ->
+            val block: @Composable (Int, Dp, Int) -> Unit = { index, width, maxLines ->
                 val anchorModifier = if (headingAnchor != null && index == target) {
                     Modifier.onGloballyPositioned { headingAnchor.coordinates = it }
                 } else Modifier
@@ -119,32 +118,48 @@ fun WearHtmlContent(
                     index,
                     modifier = anchorModifier,
                     viewportWidth = width,
+                    maxLines = maxLines,
                     verticalEdgePadding = if (insetByCard) 0.dp else 16.dp,
                 )
             }
-            if (previewHeightPx == null || headingAnchor != null) {
-                // Append blocks as the reader approaches the end of the card.
-                val reading = LocalReadingDocument.current
-                val viewport = LocalWindowInfo.current.containerSize.height
-                var loaded by rememberSaveable(markdown.hashCode()) { mutableIntStateOf(4) }
-                val visibleCount = if (itemKey == null) itemCount else minOf(itemCount, maxOf(loaded, (target ?: -1) + 1))
-                val marks = remember(visibleCount) { IntArray(visibleCount + 1) }
+            // Append blocks as the reader approaches the end of the card.
+            val reading = LocalReadingDocument.current
+            val viewport = LocalWindowInfo.current.containerSize.height
+            var loaded by rememberSaveable(markdown.hashCode(), format) { mutableIntStateOf(4) }
+            val visibleCount = if (itemKey == null) itemCount else minOf(itemCount, maxOf(loaded, (target ?: -1) + 1))
+            val marks = remember(visibleCount) { IntArray(visibleCount + 1) }
+            val full = previewLines == null || expanded || headingAnchor != null
+            val track = Modifier.onGloballyPositioned { coordinates ->
+                if (viewport <= 0 || !coordinates.isAttached) return@onGloballyPositioned
+                val top = coordinates.positionInRoot().y
+                if (visibleCount < itemCount && top + coordinates.size.height < viewport * 1.6f) {
+                    loaded = minOf(visibleCount + 3, itemCount)
+                } else if (loaded < visibleCount) {
+                    loaded = visibleCount
+                }
+                if (reading != null && reading.format == format && reading.content == markdown) {
+                    reading.track(coordinates, marks, viewport)
+                }
+            }
+            if (previewLines != null) {
+                DocumentPreview(
+                    modifier = if (full) contentModifier.then(track) else contentModifier,
+                    count = itemCount,
+                    nodes = nativeDocument::previewNodes,
+                    lineLimit = previewLines,
+                    expandedMarks = marks.takeIf { full },
+                    onMeasured = { height, overflow, count ->
+                        if (count > loaded) loaded = count
+                        onPreviewMeasured(height, overflow)
+                    },
+                    content = block,
+                )
+            } else {
                 BoxWithConstraints(contentModifier) {
                     val width = maxWidth
                     Layout(
-                        content = { repeat(visibleCount) { block(it, width) } },
-                        modifier = Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
-                            if (viewport <= 0 || !coordinates.isAttached) return@onGloballyPositioned
-                            val top = coordinates.positionInRoot().y
-                            if (visibleCount < itemCount && top + coordinates.size.height < viewport * 1.6f) {
-                                loaded = minOf(visibleCount + 3, itemCount)
-                            } else if (loaded < visibleCount) {
-                                loaded = visibleCount
-                            }
-                            if (reading != null && reading.markdown == markdown) {
-                                reading.track(coordinates, marks, viewport)
-                            }
-                        },
+                        content = { repeat(visibleCount) { block(it, width, Int.MAX_VALUE) } },
+                        modifier = Modifier.fillMaxWidth().then(track),
                     ) { children, constraints ->
                         val inner = constraints.copy(minHeight = 0, minWidth = 0)
                         val measured = children.mapIndexed { i, child ->
@@ -152,27 +167,6 @@ fun WearHtmlContent(
                         }
                         layout(constraints.maxWidth, marks.last()) {
                             measured.forEachIndexed { index, placeable -> placeable.placeRelative(0, marks[index]) }
-                        }
-                    }
-                }
-            } else {
-                // Measure until the first overflow without truncating Markdown.
-                SubcomposeLayout(contentModifier) { constraints ->
-                    val width = constraints.maxWidth.toDp()
-                    val itemConstraints = Constraints(maxWidth = constraints.maxWidth)
-                    val measured = ArrayList<Placeable>()
-                    var height = 0
-                    for (index in 0 until itemCount) {
-                        val item = subcompose(index) { block(index, width) }.single().measure(itemConstraints)
-                        measured.add(item)
-                        height += item.height
-                        if (height > previewHeightPx) break
-                    }
-                    layout(constraints.maxWidth, height) {
-                        var y = 0
-                        for (item in measured) {
-                            item.placeRelative(0, y)
-                            y += item.height
                         }
                     }
                 }
@@ -202,6 +196,9 @@ internal fun MarkdownDocument(
     onOpenMermaid: ((String) -> Unit)? = null,
     maxImageHeight: Dp? = null,
     maxImageWidth: Dp? = null,
+    format: DocumentFormat = DocumentFormat.MARKDOWN,
+    loadPostImages: Boolean = false,
+    bodyStyle: TextStyle? = null,
     reveal: suspend (Int) -> Unit = {},
     content: @Composable (DocumentContentState?, Dp) -> Unit,
 ) {
@@ -222,27 +219,24 @@ internal fun MarkdownDocument(
         }
     }
     val dark = colors.background.luminance() < 0.5f
-    val baseBody = markdownBodyStyle(compact, insetByCard)
+    val baseBody = when {
+        compact && !insetByCard -> MaterialTheme.typography.bodyExtraSmall
+        compact -> postPreviewStyle()
+        else -> MaterialTheme.typography.bodySmall.copy(lineHeight = TextUnit.Unspecified)
+    }
     val viewport = currentViewportSize()
-    val gap = if (compact) 4.dp else PostCardDefaults.spacing
     val prefs = DocumentPreferences(
-        codeStyle = AppPreferences.codeStyle,
-        foldCode = AppPreferences.foldCode,
-        codeFoldLines = AppPreferences.codeFoldLines,
-        showImages = AppPreferences.showImages,
-        tableStyle = AppPreferences.tableStyle,
-        quoteStyle = AppPreferences.quoteStyle,
-        linkStyle = AppPreferences.linkStyle,
+        loadPostImages = loadPostImages,
         compact = compact,
-        paragraphGap = gap,
+        paragraphGap = if (compact) 4.dp else 8.dp,
         maxImageHeightDp = (maxImageHeight ?: viewport.height * if (compact) 0.42f else 0.82f).value,
         maxImageWidthDp = maxImageWidth?.value,
     )
-    var fullCode by remember(markdown) { mutableStateOf<Element?>(null) }
-    var fullTable by remember(markdown) { mutableStateOf<Element?>(null) }
-    var fullImage by remember(markdown) { mutableStateOf<DocumentImage?>(null) }
-    var fullMermaid by remember(markdown) { mutableStateOf<String?>(null) }
-    val blockActions = remember(markdown) {
+    var fullCode by remember(markdown, format) { mutableStateOf<Element?>(null) }
+    var fullTable by remember(markdown, format) { mutableStateOf<Element?>(null) }
+    var fullImage by remember(markdown, format) { mutableStateOf<DocumentImage?>(null) }
+    var fullMermaid by remember(markdown, format) { mutableStateOf<String?>(null) }
+    val blockActions = remember(markdown, format) {
         DocumentBlockActions(
             onOpenCode = { fullCode = it },
             onOpenTable = { fullTable = it },
@@ -254,37 +248,30 @@ internal fun MarkdownDocument(
         )
     }
 
-    val gutter = (viewport.width * 0.025f).coerceIn(3.dp, 7.dp)
-    val horizontal = when (AppPreferences.contentWidth) {
-        PrefValues.WidthNarrow -> if (insetByCard) gutter else gutter * 2
-        PrefValues.WidthFull -> 0.dp
-        else -> if (insetByCard) 0.dp else gutter
-    }
-    val tableAlternate = if (AppPreferences.tableStyle == PrefValues.TableMinimal) colors.background else colors.surfaceContainerLow
+    val horizontal = if (insetByCard) 0.dp else (viewport.width * 0.025f).coerceIn(3.dp, 7.dp)
 
     CompositionLocalProvider(
         LocalUriHandler provides uriHandler,
-        LocalDocumentTextScale provides 1f,
         LocalDocumentPreferences provides prefs,
         LocalDocumentBlockActions provides blockActions,
         LocalDocumentPalette provides DocumentPalette(
-            baseBody.copy(color = colors.onSurface),
+            bodyStyle ?: baseBody.copy(color = colors.onSurface),
             colors.onSurfaceVariant,
             colors.primary,
-            if (AppPreferences.tableStyle == PrefValues.TableMinimal) colors.outline.copy(alpha = 0.45f) else colors.outlineVariant,
+            colors.outlineVariant,
             colors.surfaceContainerHigh,
-            tableAlternate,
+            colors.surfaceContainerLow,
             dark,
             highlight = colors.tertiaryContainer,
             onHighlight = colors.onTertiaryContainer,
             onLink = colors.onPrimary,
         ),
     ) {
-        val document = remember(markdown) {
+        val document = remember(markdown, format) {
             ModuleReadme(
                 content = markdown,
                 baseUrl = "https://linux.do",
-                format = DocumentFormat.MARKDOWN,
+                format = format,
             )
         }
         content(rememberDocumentContentState(document, reveal), horizontal)
@@ -293,9 +280,9 @@ internal fun MarkdownDocument(
     fullImage?.let { DocumentImageViewer(it) { fullImage = null } }
     fullTable?.let { table ->
         val rows = remember(table) { table.readingRows() }
-        val close = { fullTable = null }
-        Dialog(visible = true, onDismissRequest = close) {
-            Background { TableRowsScreen(rows, onBack = close) }
+        val exit = rememberDialogExit({ fullTable = null })
+        FullScreenDialog(onDismissRequest = exit.cancel, modifier = exit.modifier) {
+            TableRowsScreen(rows, onBack = exit.cancel)
         }
     }
     fullMermaid?.let { code ->
@@ -332,9 +319,12 @@ private fun FullScreenContentDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val exit = rememberDialogExit(onDismiss)
     LongPressMenuPage(
+        icon = Icons.Rounded.AccountTree,
         title = title,
-        onDismissRequest = onDismiss,
+        onDismissRequest = exit.cancel,
+        modifier = exit.modifier,
     ) { _ ->
         item(key = "fullscreen-content") {
             Column(

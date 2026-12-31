@@ -16,6 +16,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.wear.compose.material3.ColorScheme
 import com.gallatinapps.syntaxmp.spans.SyntaxTokenSpan
 import com.gallatinapps.syntaxmp.tokenizer.SyntaxTokenizer
+import com.hanhanawa.walnxdo.ui.component.AwaitPageResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -42,6 +43,7 @@ internal class DocumentCodeSyntax {
 
         var highlights by remember(this, pre) { mutableStateOf(cache[pre]) }
         if (highlights == null) {
+            AwaitPageResource(true)
             LaunchedEffect(this, pre) {
                 val result = withContext(Dispatchers.Default) {
                     buildMap {

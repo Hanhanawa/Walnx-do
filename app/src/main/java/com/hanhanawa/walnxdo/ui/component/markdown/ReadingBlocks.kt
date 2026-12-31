@@ -1,12 +1,11 @@
 package com.hanhanawa.walnxdo.ui.component.markdown
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import com.hanhanawa.walnxdo.model.previewText
+import com.hanhanawa.walnxdo.ui.component.rememberDialogExit
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +14,10 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,17 +35,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
+import com.hanhanawa.walnxdo.ui.component.FullScreenDialog
 import com.hanhanawa.walnxdo.ui.component.LongPressMenuButton
 import com.hanhanawa.walnxdo.ui.component.LongPressMenuPage
-import com.hanhanawa.walnxdo.ui.screen.media.ZoomableMedia
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
-import com.hanhanawa.walnxdo.ui.state.PrefValues
+import com.hanhanawa.walnxdo.ui.component.ZoomableMedia
 import org.jsoup.nodes.Element
+import com.hanhanawa.walnxdo.data.copyText
 
 internal fun Element.sourceLanguage(): String? = selectFirst("code")?.classNames()
     ?.firstOrNull { it.startsWith("language-") }?.removePrefix("language-")
@@ -55,16 +53,11 @@ internal fun Element.sourceLanguage(): String? = selectFirst("code")?.classNames
 internal fun Element.sourceCode(): String = (selectFirst("code") ?: this).wholeText()
 
 internal fun copySourceCode(context: Context, code: String, blockNumber: Int? = null) {
-    val result = runCatching {
-        val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
-        clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tools_copy_code), code))
+    val success = when (blockNumber) {
+        null -> context.getString(R.string.markdown_code_copied)
+        else -> context.getString(R.string.tools_code_copied_desc, blockNumber)
     }
-    val message = when {
-        result.isFailure -> context.getString(R.string.table_copy_error)
-        blockNumber != null -> context.getString(R.string.tools_code_copied_desc, blockNumber)
-        else -> context.getString(R.string.markdown_code_copied)
-    }
-    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, context.copyText(code, success), Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -94,8 +87,8 @@ internal fun CodeBlockViewer(element: Element, onBack: () -> Unit) {
     } }
     val title = if (language.isNullOrBlank()) stringResource(R.string.markdown_code_block_title, breaks.size)
         else stringResource(R.string.markdown_source_label, language, breaks.size)
-    val wrap = AppPreferences.codeStyle == PrefValues.CodeWrap
-    LongPressMenuPage(title = title, onDismissRequest = onBack) { spec ->
+    val exit = rememberDialogExit(onBack)
+    LongPressMenuPage(title = title, icon = Icons.Rounded.Code, onDismissRequest = exit.cancel, modifier = exit.modifier) { spec ->
         item(key = "copy-source") {
             LongPressMenuButton(spec, Icons.Rounded.ContentCopy, stringResource(R.string.tools_copy_code), { copySourceCode(context, source) })
         }
@@ -106,8 +99,7 @@ internal fun CodeBlockViewer(element: Element, onBack: () -> Unit) {
             val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = colors.text)
             Box(Modifier.fillMaxWidth().background(scheme.surfaceContainer, MaterialTheme.shapes.small).padding(6.dp)) {
                 SelectionContainer {
-                    BasicText(part, style = style, softWrap = wrap,
-                        modifier = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
+                    BasicText(part, style = style, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -118,7 +110,7 @@ internal fun CodeBlockViewer(element: Element, onBack: () -> Unit) {
 internal fun Element.readingRows(limit: Int = Int.MAX_VALUE): List<List<String>> = select("tr").asSequence()
     .filter { row -> row.parents().firstOrNull { it.normalName() == "table" } === this }
     .take(limit)
-    .map { row -> row.children().asSequence().filter { it.normalName() == "th" || it.normalName() == "td" }.map { it.text() }.toList() }
+    .map { row -> row.children().asSequence().filter { it.normalName() == "th" || it.normalName() == "td" }.map { it.previewText() }.toList() }
     .filter { it.isNotEmpty() }.toList()
 
 @Composable
@@ -163,8 +155,9 @@ internal fun ReadingTablePreview(table: Element, renderer: DocumentRenderer, mod
 
 @Composable
 internal fun DocumentImageViewer(image: DocumentImage, onBack: () -> Unit) {
-    var caption by remember(image) { mutableStateOf(true) }
-    Dialog(visible = true, onDismissRequest = onBack) {
+    var caption by remember(image) { mutableStateOf(false) }
+    val exit = rememberDialogExit(onBack)
+    FullScreenDialog(onDismissRequest = exit.cancel, modifier = exit.modifier) {
         ZoomableMedia(mediaKey = image, onTap = { caption = !caption }, content = {
             if (image.available) {
                 image.Content(Modifier.fillMaxSize(), fullScreen = true)
