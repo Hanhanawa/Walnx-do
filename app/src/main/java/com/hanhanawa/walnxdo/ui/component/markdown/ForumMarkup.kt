@@ -1,6 +1,7 @@
 package com.hanhanawa.walnxdo.ui.component.markdown
 
 import com.hanhanawa.walnxdo.model.EMOJI_SHORTCODE
+import com.hanhanawa.walnxdo.model.EmojiCatalog
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
@@ -38,7 +39,11 @@ private fun Element.expandForumTokens() {
             val token = match.value
             when (token.first()) {
                 '@' -> text.before(Element("a").attr("href", "/u/${token.drop(1)}").text(token))
-                ':' -> text.before(Element("img").addClass("emoji").attr("alt", token))
+                ':' -> {
+                    val emoji = Element("img").addClass("emoji").attr("alt", token)
+                    EmojiCatalog.url(token)?.let { emoji.attr("src", it) }
+                    text.before(emoji)
+                }
                 else -> if (token[1] != '/') {
                     opening = TextNode(token).also { text.before(it) }
                 } else {

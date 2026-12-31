@@ -35,9 +35,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.LocalReduceMotion
 import com.hanhanawa.walnxdo.data.forumNotificationOwner
+import com.hanhanawa.walnxdo.data.forum.ForumRepository
+import com.hanhanawa.walnxdo.data.forum.ForumResult
 import com.hanhanawa.walnxdo.data.login.ForumSessionStore
 import com.hanhanawa.walnxdo.data.reactions.loadReactionImages
 import com.hanhanawa.walnxdo.model.ComposerLimits
+import com.hanhanawa.walnxdo.model.EmojiCatalog
 import com.hanhanawa.walnxdo.ui.state.LocalComposerLimits
 import com.hanhanawa.walnxdo.data.withAppLanguage
 import com.hanhanawa.walnxdo.ui.component.LocalReactionImages
@@ -45,18 +48,22 @@ import com.hanhanawa.walnxdo.ui.component.LocalReactionSources
 import com.hanhanawa.walnxdo.ui.component.LocalTimeOptions
 import com.hanhanawa.walnxdo.ui.component.StartupHost
 import com.hanhanawa.walnxdo.ui.component.TimeOptions
+import com.hanhanawa.walnxdo.ui.component.markdown.LocalEmojiCatalogRevision
 import com.hanhanawa.walnxdo.ui.navigation.WalnxDoNavigation
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import com.hanhanawa.walnxdo.ui.state.ForumViewModel
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 import com.hanhanawa.walnxdo.ui.theme.WalnxDoTheme
 import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.launch
 
 private class StartupViewModel(context: Context) : ViewModel() {
     var limits by mutableStateOf(ComposerLimits())
         private set
     var reactionSources by mutableStateOf<Set<String>?>(null)
+        private set
+    var emojiCatalogRevision by mutableLongStateOf(EmojiCatalog.revision)
         private set
     val reactionImages = mutableStateMapOf<String, Bitmap?>()
 
@@ -68,6 +75,15 @@ private class StartupViewModel(context: Context) : ViewModel() {
                 onSources = { reactionSources = it },
                 onImage = { id, bitmap -> reactionImages[id] = bitmap },
             )
+        }
+        viewModelScope.launch {
+            when (val result = ForumRepository(null).emojiSources()) {
+                is ForumResult.Success -> {
+                    EmojiCatalog.replace(result.value)
+                    emojiCatalogRevision = EmojiCatalog.revision
+                }
+                is ForumResult.Failure -> Unit
+            }
         }
     }
 }
@@ -167,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalReactionImages provides startup.reactionImages,
                     LocalReactionSources provides startup.reactionSources,
+                    LocalEmojiCatalogRevision provides startup.emojiCatalogRevision,
                     LocalComposerLimits provides startup.limits,
                     LocalContext provides appContext,
                     LocalConfiguration provides appliedConfiguration,

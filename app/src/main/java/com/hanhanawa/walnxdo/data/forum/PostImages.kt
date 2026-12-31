@@ -14,7 +14,7 @@ import okhttp3.Response
 internal const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
 internal class ImagePayload(val bytes: ByteArray, val mimeType: String)
 
-private val imageHosts = setOf("linux.do", "cdn3.ldstatic.com", "cdn.ldstatic.com")
+private val imageHosts = setOf("linux.do", "cdn3.ldstatic.com", "cdn.ldstatic.com", "emoji.discourse-cdn.com")
 
 internal fun HttpUrl.isForumImage(): Boolean =
     isHttps && port == 443 && host in imageHosts && username.isEmpty() && password.isEmpty()

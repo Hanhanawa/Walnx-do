@@ -35,6 +35,9 @@ internal interface ForumApi {
     @GET("site.json")
     suspend fun site(): SiteResponse
 
+    @GET("emojis.json")
+    suspend fun emojis(): Map<String, List<EmojiDto>>
+
     @GET("discourse_templates")
     suspend fun templates(): TemplatesResponse
 

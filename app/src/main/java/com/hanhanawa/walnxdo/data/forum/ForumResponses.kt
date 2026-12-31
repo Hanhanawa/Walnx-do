@@ -64,6 +64,12 @@ internal data class SiteResponse(
 )
 
 @Serializable
+internal data class EmojiDto(
+    val name: String,
+    val url: String,
+)
+
+@Serializable
 internal data class TemplatesResponse(val templates: List<TopicTemplate>)
 
 @Serializable

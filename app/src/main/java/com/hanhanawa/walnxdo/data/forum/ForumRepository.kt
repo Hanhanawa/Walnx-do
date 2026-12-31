@@ -33,6 +33,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.hanhanawa.walnxdo.model.ProfileGroup
 import com.hanhanawa.walnxdo.model.ProfileBadge
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal sealed interface ForumResult<out T> {
     data class Success<T>(val value: T) : ForumResult<T>
@@ -48,6 +49,8 @@ internal data class ForumSite(
 )
 
 internal data class ForumPage<T, C>(val data: T, val next: C?)
+
+private val forumOrigin = "https://linux.do/".toHttpUrl()
 
 internal data class SearchMatches(val entries: List<ForumEntry>, val users: List<ForumUser>)
 
@@ -246,6 +249,14 @@ internal class ForumRepository(
                 .distinctBy { it.id }.sortedBy { it.id != site.defaultArchetype },
             canTagTopics = site.canTagTopics,
         )
+    }
+
+    suspend fun emojiSources() = request {
+        api.emojis().values.asSequence().flatten().mapNotNull { emoji ->
+            val name = emoji.name.trim().lowercase().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val url = forumOrigin.resolve(emoji.url.trim())?.takeIf { it.isForumImage() } ?: return@mapNotNull null
+            name to url.toString()
+        }.toMap()
     }
 
     suspend fun templates() = request {

@@ -578,6 +578,11 @@
     <string name="license_androidsvg_desc">AndroidSVG uses the Apache License 2.0, which permits use, modification and distribution under its terms.</string>
     <string name="license_syntaxmp_desc">SyntaxMP Tokenizer uses the Apache License 2.0, which permits use, modification and distribution under its terms.</string>
     <string name="license_materialcolor_desc">Material Color Utilities uses the MIT license. You may use, modify and distribute it if you retain the copyright and license notices.</string>
+    <string name="license_materialcolor_apache_desc">Upstream Material Color Utilities uses the Apache License 2.0, which permits use, modification and distribution under its terms.</string>
+    <string name="license_cnwearoverlay_desc">CN Wear Overlay uses the Apache-2.0 with LLVM Exceptions license, which permits use, modification and distribution under its terms.</string>
+    <string name="license_font_awesome_icons_desc">Font Awesome Free icons use the CC BY 4.0 license. Attribution is required.</string>
+    <string name="license_font_awesome_fonts_desc">Font Awesome Free fonts use the SIL Open Font License 1.1.</string>
+    <string name="license_font_awesome_code_desc">Non-font and non-icon files in Font Awesome Free use the MIT license.</string>
     <string name="profile_groups_title">Groups</string>
     <string name="profile_groups_members_count">Members: %1$d</string>
     <string name="profile_groups_member_list">Member list</string>

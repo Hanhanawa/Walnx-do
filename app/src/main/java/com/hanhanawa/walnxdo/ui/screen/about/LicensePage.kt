@@ -41,11 +41,16 @@ private fun apacheLibrary(name: String) = OpenSourceLibrary(
 )
 
 private val openSourceLibraries = listOf(
+    apacheLibrary("AndroidX"),
     apacheLibrary("Jetpack Compose"),
     apacheLibrary("Wear Compose M3"),
     apacheLibrary("Navigation 3"),
+    apacheLibrary("Wear Input"),
     apacheLibrary("Kotlin"),
+    apacheLibrary("Kotlinx Serialization"),
     apacheLibrary("OkHttp"),
+    apacheLibrary("Coil"),
+    apacheLibrary("Accompanist Drawable Painter"),
     apacheLibrary("Google Noto Emoji"),
     OpenSourceLibrary(
         name = "CommonMark",
@@ -95,9 +100,44 @@ private val openSourceLibraries = listOf(
                 url = "https://github.com/jordond/materialkolor/blob/master/LICENSE",
                 contentRes = R.string.license_materialcolor_desc,
             ),
+            OpenSourceLicense(
+                name = "Apache License 2.0",
+                url = "https://www.apache.org/licenses/LICENSE-2.0",
+                contentRes = R.string.license_materialcolor_apache_desc,
+            ),
         ),
     ),
     apacheLibrary("Retrofit"),
+    OpenSourceLibrary(
+        name = "CN Wear Overlay",
+        licenses = listOf(
+            OpenSourceLicense(
+                name = "Apache License 2.0 with LLVM Exceptions",
+                url = "https://github.com/Star-ZER0/cnwearoverlay/blob/HEAD/LICENSE",
+                contentRes = R.string.license_cnwearoverlay_desc,
+            ),
+        ),
+    ),
+    OpenSourceLibrary(
+        name = "Font Awesome Free",
+        licenses = listOf(
+            OpenSourceLicense(
+                name = "CC BY 4.0",
+                url = "https://creativecommons.org/licenses/by/4.0/",
+                contentRes = R.string.license_font_awesome_icons_desc,
+            ),
+            OpenSourceLicense(
+                name = "SIL Open Font License 1.1",
+                url = "https://scripts.sil.org/OFL",
+                contentRes = R.string.license_font_awesome_fonts_desc,
+            ),
+            OpenSourceLicense(
+                name = "MIT License",
+                url = "https://opensource.org/licenses/MIT",
+                contentRes = R.string.license_font_awesome_code_desc,
+            ),
+        ),
+    ),
 )
 
 @Composable

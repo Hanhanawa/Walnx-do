@@ -599,6 +599,11 @@
     <string name="license_androidsvg_desc">AndroidSVG 采用 Apache License 2.0，允许在遵守许可证条款的前提下使用、修改与分发。</string>
     <string name="license_syntaxmp_desc">SyntaxMP Tokenizer 采用 Apache License 2.0，允许在遵守许可证条款的前提下使用、修改与分发。</string>
     <string name="license_materialcolor_desc">Material Color Utilities 采用 MIT 许可证，允许在保留版权声明与许可证声明的前提下使用、修改与分发。</string>
+    <string name="license_materialcolor_apache_desc">上游 Material Color Utilities 采用 Apache License 2.0，允许在遵守许可证条款的前提下使用、修改与分发。</string>
+    <string name="license_cnwearoverlay_desc">CN Wear Overlay 采用 Apache-2.0 with LLVM Exceptions 许可证，允许在遵守许可证条款的前提下使用、修改与分发。</string>
+    <string name="license_font_awesome_icons_desc">Font Awesome Free 图标采用 CC BY 4.0 许可证，使用时需保留署名。</string>
+    <string name="license_font_awesome_fonts_desc">Font Awesome Free 字体采用 SIL Open Font License 1.1。</string>
+    <string name="license_font_awesome_code_desc">Font Awesome Free 的非字体、非图标文件采用 MIT 许可证。</string>
     <string name="profile_groups_title">用户组</string>
     <string name="profile_groups_members_count">成员数：%1$d</string>
     <string name="profile_groups_member_list">成员列表</string>

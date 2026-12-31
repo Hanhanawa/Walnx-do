@@ -100,6 +100,7 @@ import org.jsoup.nodes.TextNode
 
 internal val LocalDocumentWidth = compositionLocalOf { Dp.Unspecified }
 internal val LocalDocumentBlockExpansion = compositionLocalOf<((Boolean) -> Unit)?> { null }
+internal val LocalEmojiCatalogRevision = compositionLocalOf { 0L }
 
 @Composable
 fun NativeDocumentContent(
@@ -158,7 +159,10 @@ internal val LocalReadingDocument = compositionLocalOf<ReadingDocument?> { null 
 
 @Composable
 internal fun rememberReadingDocument(post: TopicPost?): ReadingDocument? {
-    val entry = remember(post?.content, post?.format) { post?.let { ReadingDocument(it.content, it.format) } }
+    val emojiCatalogRevision = LocalEmojiCatalogRevision.current
+    val entry = remember(post?.content, post?.format, emojiCatalogRevision) {
+        post?.let { ReadingDocument(it.content, it.format) }
+    }
     LaunchedEffect(entry) {
         if (entry == null) return@LaunchedEffect
         withContext(Dispatchers.Default) { entry.parsed }
@@ -170,6 +174,7 @@ internal fun rememberReadingDocument(post: TopicPost?): ReadingDocument? {
 @Composable
 internal fun rememberNativeDocument(content: String?, isMarkdown: Boolean = false, lazy: Boolean = false, policy: com.hanhanawa.walnxdo.model.DocumentPolicy = LocalDocumentPolicy.current): NativeDocument? {
     val escapeHtml = policy.escapeEmbeddedHtml
+    val emojiCatalogRevision = LocalEmojiCatalogRevision.current
     val prepared = LocalReadingDocument.current
     if (lazy && !escapeHtml && prepared != null && prepared.content == content &&
         (prepared.format == DocumentFormat.MARKDOWN) == isMarkdown
@@ -181,12 +186,12 @@ internal fun rememberNativeDocument(content: String?, isMarkdown: Boolean = fals
         return prepared.parsed
     }
     // Parse short posts synchronously to avoid a first-frame height jump.
-    val initial = remember(content, isMarkdown, lazy, escapeHtml) {
+    val initial = remember(content, isMarkdown, lazy, escapeHtml, emojiCatalogRevision) {
         content?.takeIf { it.length <= SynchronousDocumentLimit }?.let { NativeDocument.parse(it, isMarkdown, lazy, escapeHtml) }
     }
-    var document by remember(content, isMarkdown, lazy, escapeHtml) { mutableStateOf(initial) }
+    var document by remember(content, isMarkdown, lazy, escapeHtml, emojiCatalogRevision) { mutableStateOf(initial) }
     AwaitPageResource(content != null && document == null)
-    LaunchedEffect(content, isMarkdown, lazy, escapeHtml) {
+    LaunchedEffect(content, isMarkdown, lazy, escapeHtml, emojiCatalogRevision) {
         if (content != null && document == null) {
             document = withContext(Dispatchers.Default) { NativeDocument.parse(content, isMarkdown, lazy, escapeHtml) }
         }

@@ -1,7 +1,5 @@
 package com.hanhanawa.walnxdo.model
 
-import java.util.Properties
-
 data class ReactionGroup(
     val emoji: String,
     val users: List<String> = emptyList(),
@@ -58,19 +56,13 @@ internal val reactionGlyphs = mapOf(
 )
 private val reactionIds = reactionGlyphs.entries.associate { (id, glyph) -> glyph to id } + ("❤" to "heart")
 
-private val emojiShortcodes by lazy {
-    Properties().apply {
-        TopicPost::class.java.getResourceAsStream("/emoji-shortcodes.properties")?.bufferedReader()?.use { load(it) }
-    }
-}
-
 internal val emojiGlyphs: Sequence<String>
-    get() = reactionIds.keys.asSequence() + emojiShortcodes.values.asSequence().map { it.toString() }
+    get() = reactionIds.keys.asSequence()
 
 internal fun emojiGlyph(id: String): String? {
     reactionGlyphs[id]?.let { return it }
     if (id in reactionIds) return id
-    return emojiShortcodes.getProperty(id.lowercase())
+    return null
 }
 
 internal const val EMOJI_SHORTCODE = """(?<![A-Za-z0-9/]):([\p{L}\d_+.#*-]{1,64}(?::t[1-6])?):"""
