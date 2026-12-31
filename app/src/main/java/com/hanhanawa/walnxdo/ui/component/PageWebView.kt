@@ -327,6 +327,8 @@ private class WebViewViewport(context: Context) : ViewGroup(context) {
 
     private var rotaryPull = 0f
     private var rotaryTime = 0L
+    private var nextRotaryTick = 0L
+    private var pendingInnerScrollUntil = 0L
     private var rotaryCommitted = false
     private var rotaryUrl: String? = null
     private var rotaryTarget: Offset? = null
@@ -358,6 +360,11 @@ private class WebViewViewport(context: Context) : ViewGroup(context) {
     ) {
         this.reducedMotion = reducedMotion
         this.pullThreshold = pullThreshold
+        // The first turn inside a nested scroller can leave the native offset at zero.
+        if (enabled && this.innerAtTop && !innerAtTop && webView.scrollY == 0) {
+            val now = SystemClock.uptimeMillis()
+            if (now < pendingInnerScrollUntil && rotaryUrl == webView.url) tickRotary(now)
+        }
         this.innerAtTop = innerAtTop
         if (interactionEnabled && !enabled) {
             finishCorner(false)
@@ -438,16 +445,18 @@ private class WebViewViewport(context: Context) : ViewGroup(context) {
     fun resetRotaryTarget() {
         rotaryUrl = webView.url
         rotaryTarget = null
+        pendingInnerScrollUntil = 0L
         rotaryPull = 0f
         rotaryCommitted = false
     }
 
     fun rotate(pixels: Float) {
         if (!interactionEnabled || !isAttachedToWindow || touch != Touch.Idle || restoring != null) return
-        if (webView.width == 0 || webView.height == 0) return
+        if (pixels == 0f || !pixels.isFinite() || webView.width == 0 || webView.height == 0) return
         if (rotaryUrl != webView.url) resetRotaryTarget()
         if (rotaryCommitted) return
         val now = SystemClock.uptimeMillis()
+        pendingInnerScrollUntil = 0L
         if (pixels < 0f && isAtTop()) {
             if (now - rotaryTime > 180) rotaryPull = 0f
             rotaryTime = now
@@ -471,11 +480,26 @@ private class WebViewViewport(context: Context) : ViewGroup(context) {
             toolType = MotionEvent.TOOL_TYPE_MOUSE
         }
         val scroll = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(props), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
-        try {
+        val before = webView.scrollY
+        val canScroll = webView.canScrollVertically(if (pixels > 0f) 1 else -1)
+        val consumed = try {
             webView.dispatchGenericMotionEvent(scroll)
         } finally {
             scroll.recycle()
         }
+        // WebView can accept wheel input asynchronously, even at a non-scrolling page edge.
+        val nested = before == 0 && !innerAtTop
+        if (webView.scrollY != before || consumed && (canScroll || nested)) {
+            tickRotary(now)
+        } else if (consumed && before == 0 && pixels > 0f) {
+            pendingInnerScrollUntil = now + 150L
+        }
+    }
+
+    private fun tickRotary(now: Long) {
+        if (now < nextRotaryTick) return
+        nextRotaryTick = now + 90L
+        haptic(HapticFeedbackType.SegmentTick)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

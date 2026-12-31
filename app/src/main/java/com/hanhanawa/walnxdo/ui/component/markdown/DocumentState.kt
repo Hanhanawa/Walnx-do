@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -35,6 +36,9 @@ class DocumentContentState internal constructor(
 
     // A table can span multiple list items.
     internal fun itemForBlock(index: Int): Int? = offsets.getOrNull(index)
+    internal fun previewNodes(index: Int) =
+        (document.lazyItems.getOrNull(offsets.binarySearch(index)) as? DocumentLazyItem.Block)?.nodes.orEmpty()
+
     private val markerWidths = IdentityHashMap<Element, Pair<TextStyle, Dp>>()
 
     @Composable
@@ -43,12 +47,20 @@ class DocumentContentState internal constructor(
         viewportWidth: Dp,
         modifier: Modifier = Modifier,
         verticalEdgePadding: Dp = 16.dp,
+        maxLines: Int = Int.MAX_VALUE,
     ) {
         val search = offsets.binarySearch(index)
         val entryIndex = if (search >= 0) search else -search - 2
         val item = document.lazyItems[entryIndex]
         val localIndex = index - offsets[entryIndex]
         val style = item.containers.fold(renderer.palette.body) { style, element -> element.documentStyle(style) }
+        if (maxLines != Int.MAX_VALUE) {
+            if (item !is DocumentLazyItem.Block) return
+            CompositionLocalProvider(LocalDocumentPolicy provides policy, LocalDocumentWidth provides viewportWidth) {
+                DocumentExcerpt(item.nodes, renderer, style, maxLines)
+            }
+            return
+        }
         val prefs = LocalDocumentPreferences.current
         val compact = prefs.compact
         val paragraphGap = prefs.paragraphGap
@@ -61,8 +73,15 @@ class DocumentContentState internal constructor(
             isHeading(entryIndex) -> paragraphGap * 0.75f
             else -> paragraphGap
         }
-        val padding = modifier.fillMaxWidth()
-            .padding(top = if (index == 0 && !compact) verticalEdgePadding else 0.dp, bottom = bottom)
+        val padding = if (verticalEdgePadding == 0.dp && bottom > 0.dp) {
+            modifier.fillMaxWidth().layout { measurable, constraints ->
+                val block = measurable.measure(constraints)
+                val gap = if (block.height == 0) 0 else bottom.roundToPx()
+                layout(block.width, block.height + gap) { block.placeRelative(0, 0) }
+            }
+        } else {
+            modifier.fillMaxWidth().padding(top = if (index == 0 && !compact) verticalEdgePadding else 0.dp, bottom = bottom)
+        }
         val itemModifier = if (localIndex == 0) padding.documentAnchor(renderer.itemStartRequest(entryIndex)) else padding
         CompositionLocalProvider(LocalDocumentPolicy provides policy, LocalDocumentWidth provides viewportWidth) {
             Box(itemModifier) {
