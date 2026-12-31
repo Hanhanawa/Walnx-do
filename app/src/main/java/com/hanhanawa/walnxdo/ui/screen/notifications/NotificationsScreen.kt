@@ -1,118 +1,125 @@
 package com.hanhanawa.walnxdo.ui.screen.notifications
 
+import android.Manifest
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.data.NotificationAccess
+import com.hanhanawa.walnxdo.data.forumNotificationAccess
+import com.hanhanawa.walnxdo.data.openForumNotificationSettings
 import com.hanhanawa.walnxdo.ui.component.ScreenList
+import com.hanhanawa.walnxdo.ui.component.rememberAppContext
 import com.hanhanawa.walnxdo.ui.component.settings.ChoicePage
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsSwitchWidget
 import com.hanhanawa.walnxdo.ui.navigation.SubNavigation
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
+import com.hanhanawa.walnxdo.ui.state.SystemNotificationLevel
 
-private val notificationLevels = listOf(
-    "all" to R.string.notif_level_all,
-    "mentions" to R.string.notif_level_mentions,
-    "direct" to R.string.notif_level_direct,
-    "silent" to R.string.notif_level_silent,
-)
-
-// System notifications
 @Composable
 fun NotificationsScreen(
     onBack: (() -> Unit)? = null,
 ) = SubNavigation { page, open, back ->
-    val fcmEnabled = AppPreferences.fcmEnabled
+    val enabled = AppPreferences.systemNotificationsEnabled
     val level = AppPreferences.systemNotificationLevel
-    val sound = AppPreferences.notificationSound
-    val vibration = AppPreferences.notificationVibration
-    val preview = AppPreferences.notificationPreview
-    val badge = AppPreferences.notificationBadge
-
-    val levelChoices = notificationLevels.map { it.first to stringResource(it.second) }
-    val levelSummary = levelChoices.firstOrNull { it.first == level }?.second ?: stringResource(R.string.notif_level_all)
+    val choices = SystemNotificationLevel.entries.map { option ->
+        val label = when (option) {
+            SystemNotificationLevel.All -> R.string.notif_level_all
+            SystemNotificationLevel.Mentions -> R.string.notif_level_mentions
+            SystemNotificationLevel.Direct -> R.string.notif_level_direct
+            SystemNotificationLevel.Silent -> R.string.notif_level_silent
+        }
+        option.key to stringResource(label)
+    }
     if (page == "level") {
         ChoicePage(
             title = stringResource(R.string.notif_level_title),
-            choices = levelChoices,
-            selected = level,
+            choices = choices,
+            selected = level.key,
             onBack = back,
-            enabled = fcmEnabled,
+            enabled = enabled,
             icon = { Icons.Rounded.Tune },
-        ) { AppPreferences.systemNotificationLevel = it }
+        ) { key ->
+            AppPreferences.changeNotificationLevel(SystemNotificationLevel.entries.first { it.key == key })
+            back()
+        }
         return@SubNavigation
     }
 
+    val context = rememberAppContext()
+    val activity = LocalActivity.current
+    var access by remember(context) { mutableStateOf<NotificationAccess?>(null) }
+    LifecycleResumeEffect(context) {
+        access = context.forumNotificationAccess()
+        onPauseOrDispose { access = null }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        access = context.forumNotificationAccess()
+        AppPreferences.changeSystemNotifications(granted && access == NotificationAccess.Allowed)
+    }
+    val blocked = access?.takeUnless { it == NotificationAccess.Allowed }
+    fun openSettings(reason: NotificationAccess) {
+        if (activity?.openForumNotificationSettings(reason) != true) {
+            Toast.makeText(context, R.string.notif_settings_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun toggle(requested: Boolean) {
+        when {
+            !requested -> AppPreferences.changeSystemNotifications(false)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && blocked == NotificationAccess.NeedsPermission ->
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            blocked != null -> openSettings(blocked)
+            access == NotificationAccess.Allowed -> AppPreferences.changeSystemNotifications(true)
+        }
+    }
     ScreenList(
         pageTitle = stringResource(R.string.settings_system_notifications),
         onBack = onBack,
     ) { spec ->
-        item {
+        item(key = "forum-notifications") {
             SettingsSwitchWidget(
                 transformationSpec = spec,
-                label = stringResource(R.string.notif_fcm),
-                secondaryLabel = if (fcmEnabled) stringResource(R.string.notif_fcm_on) else stringResource(R.string.notif_fcm_off),
-                checked = fcmEnabled,
-                onCheckedChange = { AppPreferences.fcmEnabled = it },
+                label = stringResource(R.string.notif_channel),
+                secondaryLabel = stringResource(R.string.notif_scope),
+                checked = enabled,
+                onCheckedChange = ::toggle,
+                enabled = access != null,
                 icon = Icons.Rounded.Notifications,
             )
         }
-        item {
+        if (blocked != null) {
+            item(key = "notification-access") {
+                SettingsJumpPageWidget(
+                    spec = spec,
+                    title = stringResource(R.string.notif_open_settings),
+                    description = stringResource(R.string.notif_blocked),
+                    icon = Icons.Rounded.Settings,
+                    onClick = { openSettings(blocked) },
+                )
+            }
+        }
+        item(key = "notification-level") {
             SettingsJumpPageWidget(
                 spec = spec,
                 title = stringResource(R.string.notif_level_title),
-                description = levelSummary,
+                description = choices.first { it.first == level.key }.second,
                 icon = Icons.Rounded.Tune,
-                enabled = fcmEnabled,
-                titleBadge = if (fcmEnabled) null else stringResource(R.string.notif_off),
+                enabled = enabled,
                 onClick = { open("level") },
-            )
-        }
-        item {
-            SettingsSwitchWidget(
-                transformationSpec = spec,
-                label = stringResource(R.string.notif_sound),
-                checked = sound && fcmEnabled && level != "silent",
-                onCheckedChange = { AppPreferences.notificationSound = it },
-                enabled = fcmEnabled && level != "silent",
-                icon = Icons.Rounded.GraphicEq,
-            )
-        }
-        item {
-            SettingsSwitchWidget(
-                transformationSpec = spec,
-                label = stringResource(R.string.notif_vibrate),
-                checked = vibration && fcmEnabled && level != "silent",
-                onCheckedChange = { AppPreferences.notificationVibration = it },
-                enabled = fcmEnabled && level != "silent",
-                icon = Icons.Rounded.Vibration,
-            )
-        }
-        item {
-            SettingsSwitchWidget(
-                transformationSpec = spec,
-                label = stringResource(R.string.notif_preview),
-                checked = preview && fcmEnabled && level != "silent",
-                onCheckedChange = { AppPreferences.notificationPreview = it },
-                enabled = fcmEnabled && level != "silent",
-                icon = Icons.Rounded.Visibility,
-            )
-        }
-        item {
-            SettingsSwitchWidget(
-                transformationSpec = spec,
-                label = stringResource(R.string.notif_badge),
-                checked = badge && fcmEnabled,
-                onCheckedChange = { AppPreferences.notificationBadge = it },
-                enabled = fcmEnabled,
-                icon = Icons.Rounded.Bolt,
             )
         }
     }

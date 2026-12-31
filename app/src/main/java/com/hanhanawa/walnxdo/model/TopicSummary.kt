@@ -9,8 +9,10 @@ data class TopicSummary(
     val excerpt: String,
     val unread: Boolean,
     val views: Int = 0,
-    val likes: Int = 0,
+    val likes: Int? = null,
     val actionLabel: String = "",
     val pinned: Boolean = false,
     val tags: List<String> = emptyList(),
+    val categoryId: Long? = null,
+    val authorId: Long? = null,
 )
