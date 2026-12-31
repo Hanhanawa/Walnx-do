@@ -1,45 +1,36 @@
 package com.hanhanawa.walnxdo.ui.screen.login
 
-import androidx.compose.ui.platform.LocalDensity
-import com.hanhanawa.walnxdo.ui.component.LoadingIndicator
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -50,8 +41,11 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.RadioButton
 import androidx.wear.compose.material3.SurfaceTransformation
-import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.data.forum.ForumFailure
+import com.hanhanawa.walnxdo.data.forum.ForumResult
+import com.hanhanawa.walnxdo.data.login.BrowserGrant
+import com.hanhanawa.walnxdo.data.login.PasswordLogin
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
 import com.hanhanawa.walnxdo.ui.component.PageFooterButton
 import com.hanhanawa.walnxdo.ui.component.RefreshItem
@@ -59,9 +53,9 @@ import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.ScreenListDefaults
 import com.hanhanawa.walnxdo.ui.component.StartupBrand
 import com.hanhanawa.walnxdo.ui.component.WelcomeEntrance
-import com.hanhanawa.walnxdo.ui.component.screenContentWidthFraction
 import com.hanhanawa.walnxdo.ui.component.settings.lazySegmentedColumn
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
+import kotlin.math.roundToInt
 
 private enum class OnboardingStep {
     Welcome,
@@ -82,26 +76,34 @@ private val screenShapeOptions = listOf(
 )
 
 @Composable
-fun OnboardingScreen(
+internal fun OnboardingScreen(
     onFinish: () -> Unit,
+    onSignIn: suspend (String) -> ForumFailure?,
+    onPassword: suspend (PasswordLogin) -> ForumResult.Failure?,
+    onAuthorize: suspend (BrowserGrant) -> ForumFailure?,
     welcomeEntrance: WelcomeEntrance? = null,
 ) {
     var stepName by rememberSaveable { mutableStateOf(OnboardingStep.Welcome.name) }
     val step = OnboardingStep.valueOf(stepName)
 
     val reduceMotion = LocalReduceMotion.current
-    AnimatedContent(
-        targetState = step,
+    val pages = remember { SeekableTransitionState(step) }
+    val transition = rememberTransition(pages, label = "onboarding")
+    LaunchedEffect(step, reduceMotion) {
+        if (reduceMotion) return@LaunchedEffect pages.snapTo(step)
+        if (pages.currentState == step) return@LaunchedEffect
+        // Measure the incoming list before sliding.
+        pages.seekTo(0f, step)
+        withFrameNanos { }
+        pages.animateTo(step)
+    }
+    transition.AnimatedContent(
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            if (reduceMotion) {
-                return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
-            }
             val enter = slideInHorizontally(tween(260)) { it }
             val exit = slideOutHorizontally(tween(260)) { -it }
             (enter togetherWith exit).using(null)
         },
-        label = "onboarding",
     ) { page ->
         when (page) {
             OnboardingStep.Welcome -> {
@@ -116,7 +118,13 @@ fun OnboardingScreen(
             }
 
             OnboardingStep.Login -> {
-                LoginScreen(onSkip = onFinish)
+                LoginScreen(
+                    onSkip = onFinish,
+                    onSignIn = onSignIn,
+                    onPassword = onPassword,
+                    onAuthorize = onAuthorize,
+                    onSignedIn = onFinish,
+                )
             }
         }
     }
@@ -124,51 +132,58 @@ fun OnboardingScreen(
 
 @Composable
 private fun OnboardingWelcomePage(entrance: WelcomeEntrance?, onNext: () -> Unit) {
-    Box(
+    Layout(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-    ) {
-        val iconDescription = stringResource(R.string.onboarding_app_icon_description)
-        val nextDescription = stringResource(R.string.onboarding_next)
-        StartupBrand(iconDescription = iconDescription)
-        // Allow taps during the entrance animation.
-        val modifier = Modifier.align(Alignment.BottomCenter).welcomeButtonEntrance(entrance)
-        val next = Icons.AutoMirrored.Rounded.ArrowForward
-        if (LocalConfiguration.current.isScreenRound) {
-            EdgeButton(onClick = onNext, modifier = modifier) {
-                Icon(next, contentDescription = nextDescription)
+        content = {
+            StartupBrand(iconDescription = stringResource(R.string.onboarding_app_icon_description))
+            val nextDescription = stringResource(R.string.onboarding_next)
+            val modifier = Modifier.welcomeButtonEntrance(entrance)
+            val next = Icons.AutoMirrored.Rounded.ArrowForward
+            if (LocalConfiguration.current.isScreenRound) {
+                EdgeButton(onClick = onNext, modifier = modifier) {
+                    Icon(next, contentDescription = nextDescription)
+                }
+                return@Layout
             }
-            return@Box
+            PageFooterButton(
+                onClick = onNext,
+                modifier = modifier.padding(bottom = 4.dp),
+                icon = next,
+                contentDescription = nextDescription,
+            )
+        },
+    ) { items, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val brand = items[0].measure(loose)
+        val button = items[1].measure(loose)
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val centered = (height - brand.height) / 2
+        val shift = (button.height + 10.dp.roundToPx() - centered).coerceIn(0, centered)
+        layout(width, height) {
+            val progress = entrance?.buttonProgress?.value ?: 1f
+            brand.place((width - brand.width) / 2, centered - (shift * progress).roundToInt())
+            button.place((width - button.width) / 2, height - button.height)
         }
-        PageFooterButton(
-            onClick = onNext,
-            modifier = modifier.padding(bottom = 4.dp),
-            icon = next,
-            contentDescription = nextDescription,
-        )
     }
 }
 
-// Animate the drawing, not the button's hit area.
 private fun Modifier.welcomeButtonEntrance(entrance: WelcomeEntrance?): Modifier {
     if (entrance == null) return this
-    return graphicsLayer { alpha = entrance.buttonProgress.value }.drawWithContent {
+    return graphicsLayer {
         val progress = entrance.buttonProgress.value
-        val scale = lerp(0.88f, 1f, progress)
-        val offsetY = 4.dp.toPx() * (1f - progress)
-        withTransform({
-            translate(top = offsetY)
-            scale(scale, scale)
-        }) {
-            this@drawWithContent.drawContent()
-        }
+        alpha = progress
+        scaleX = lerp(0.88f, 1f, progress)
+        scaleY = scaleX
+        translationY = 4.dp.toPx() * (1f - progress)
     }
 }
 
 @Composable
 private fun OnboardingScreenShapePage(onNext: () -> Unit) {
-    // Apply the shape on confirmation to avoid reflow while choosing.
+    // Defer reflow until confirmation.
     var selectedShape by rememberSaveable { mutableStateOf(AppPreferences.screenShape) }
     ScreenList(
         pageTitle = null,
@@ -205,45 +220,6 @@ private fun OnboardingScreenShapePage(onNext: () -> Unit) {
                     label = { AutoMarqueeText(stringResource(option.labelRes)) },
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun LoginLoadingPage(@StringRes title: Int, @StringRes description: Int) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.Center,
-    ) {
-        val side = minOf(maxWidth, maxHeight)
-        Column(
-            modifier = Modifier.fillMaxWidth(screenContentWidthFraction()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            if (LocalReduceMotion.current) {
-                Image(
-                    painter = painterResource(R.drawable.ic_launcher),
-                    contentDescription = null,
-                    modifier = Modifier.size(minOf(side * 0.18f, 90.dp) / fontScale),
-                )
-            } else {
-                LoadingIndicator(Modifier.size(minOf(side * 0.18f, 40.dp) / fontScale))
-            }
-            Text(
-                text = stringResource(title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

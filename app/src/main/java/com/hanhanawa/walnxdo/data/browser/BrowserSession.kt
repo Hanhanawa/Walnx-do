@@ -16,15 +16,30 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.view.doOnLayout
+import com.hanhanawa.walnxdo.data.login.LoginSite
 import com.hanhanawa.walnxdo.model.DocumentPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal fun Context.clearBrowserCache(): Boolean {
+    return try {
+        val view = WebView(this)
+        try {
+            view.clearCache(true)
+        } finally {
+            view.destroy()
+        }
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
+}
+
 internal enum class WebFailure { Unavailable, Network, Security, Renderer, Timeout }
 
 internal data class BrowserState(
-    val loading: Boolean = true,
     val opened: Boolean = false,
+    val reloading: Boolean = false,
     val progress: Int = 0,
     val hasHistory: Boolean = false,
     val innerAtTop: Boolean = false,
@@ -32,7 +47,7 @@ internal data class BrowserState(
 )
 
 internal open class BrowserSession(
-    private val entry: String,
+    val entry: String,
     private val permits: (String) -> Boolean = { DocumentPolicy.httpsUri(it) != null },
     private val onExternal: ((String) -> Unit)? = null,
 ) : WebViewClient() {
@@ -74,6 +89,7 @@ internal open class BrowserSession(
                     displayZoomControls = false
                     textZoom = 100
                 }
+                CloudflareCookieStore.rememberUserAgent(settings.userAgentString)
                 webChromeClient = object : WebChromeClient() {
                     override fun onProgressChanged(view: WebView, newProgress: Int) {
                         if (active(view)) status.value = status.value.copy(progress = newProgress)
@@ -88,24 +104,26 @@ internal open class BrowserSession(
         }
     }
 
-    private fun active(view: WebView) = current === view && status.value.failure == null
+    protected fun active(view: WebView) = current === view && status.value.failure == null
 
     fun fail(reason: WebFailure) {
         if (status.value.failure != null) return
-        status.value = status.value.copy(loading = false, failure = reason, hasHistory = current?.canGoBack() == true)
+        status.value = status.value.copy(failure = reason, reloading = false, hasHistory = current?.canGoBack() == true)
     }
 
     fun back(): Boolean {
         val view = current ?: return false
         if (!view.canGoBack()) return false
-        status.value = status.value.copy(failure = null)
+        status.value = status.value.copy(failure = null, reloading = false)
         view.goBack()
         return true
     }
 
     fun reload() {
-        status.value = status.value.copy(failure = null, loading = true)
-        current?.reload()
+        val view = current ?: return
+        if (status.value.reloading) return
+        status.value = status.value.copy(failure = null, reloading = true)
+        view.reload()
     }
 
     fun resume(visible: Boolean) {
@@ -114,8 +132,13 @@ internal open class BrowserSession(
         if (visible) view.onResume() else view.onPause()
     }
 
+    fun captureCookies() {
+        CloudflareCookieStore.capture()
+    }
+
     fun close() {
         val view = current ?: return
+        captureCookies()
         current = null
         scrollObserver?.close()
         (view.parent as? ViewGroup)?.removeView(view)
@@ -145,7 +168,7 @@ internal open class BrowserSession(
         }
         scrollObserver?.close()
         scrollObserver = null
-        status.value = status.value.copy(loading = true, innerAtTop = false)
+        status.value = status.value.copy(innerAtTop = false)
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -158,7 +181,8 @@ internal open class BrowserSession(
             fail(WebFailure.Security)
             return
         }
-        status.value = status.value.copy(opened = true, loading = false, hasHistory = view.canGoBack())
+        if (!LoginSite.isChallengePage(url) && LoginSite.permits(url)) CloudflareCookieStore.capture()
+        status.value = status.value.copy(opened = true, reloading = false, hasHistory = view.canGoBack())
         scrollObserver?.close()
         scrollObserver = WebViewScrollObserver(view, url) { top ->
             status.value = status.value.copy(innerAtTop = top)
@@ -166,11 +190,15 @@ internal open class BrowserSession(
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-        if (active(view) && request.isForMainFrame) fail(WebFailure.Network)
+        if (!active(view) || !request.isForMainFrame) return
+        fail(if (error.errorCode == ERROR_TIMEOUT) WebFailure.Timeout else WebFailure.Network)
     }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-        if (active(view) && request.isForMainFrame) fail(WebFailure.Network)
+        if (!active(view) || !request.isForMainFrame) return
+        val url = request.url.toString()
+        if (LoginSite.isChallengePage(url) || LoginSite.permits(url) && LoginSite.hasChallengeHeader(response.responseHeaders)) return
+        fail(WebFailure.Network)
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -181,7 +209,7 @@ internal open class BrowserSession(
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         if (current !== view) return true
         rendererGone = true
-        status.value = status.value.copy(loading = false, failure = WebFailure.Renderer, hasHistory = false)
+        status.value = status.value.copy(failure = WebFailure.Renderer, reloading = false, hasHistory = false)
         return true
     }
 }
