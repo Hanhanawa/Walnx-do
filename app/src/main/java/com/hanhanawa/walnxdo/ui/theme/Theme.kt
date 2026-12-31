@@ -1,18 +1,28 @@
 package com.hanhanawa.walnxdo.ui.theme
 
+import android.content.Context
+import android.os.Build
+import android.util.TypedValue
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.text.TextStyle
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.Typography
-import androidx.wear.compose.material3.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.dynamiccolor.DynamicScheme
+import com.materialkolor.dynamiccolor.Variant
 import com.materialkolor.hct.Hct
+import com.materialkolor.palettes.TonalPalette
 
 data class ThemeSettings(
     val dynamicColor: Boolean = true,
@@ -27,23 +37,27 @@ data class ThemeSettings(
 
 val DefaultSeedColor: Int = 0xFF9FCAFF.toInt()
 
-val themeSwatches: List<Int> = listOf(
-    0xFF9FCAFF.toInt(),
-    0xFFBEC2FF.toInt(),
-    0xFFD6BBFF.toInt(),
-    0xFFBF8D9D.toInt(),
-    0xFFE6ACCC.toInt(),
-    0xFFFFB3A5.toInt(),
-    0xFFFFD166.toInt(),
-    0xFFE9EF80.toInt(),
-    0xFF9ACB78.toInt(),
-    0xFF75CBBA.toInt(),
-    0xFF44CBE0.toInt(),
-    0xFFB5C4CD.toInt(),
-)
+// Adapted from BakaSU Wear Theme.kt (Hanhan_awa, 2026/10/1).
+internal fun Context.themePrimaryColor(): Int = TypedValue().let {
+    theme.resolveAttribute(android.R.attr.colorPrimary, it, true)
+    it.data
+}
+
+@Composable
+internal fun themeSeedColor(settings: ThemeSettings): Int = when {
+    !settings.dynamicColor -> settings.seedColor
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> colorResource(android.R.color.system_accent1_500).toArgb()
+    else -> LocalContext.current.themePrimaryColor()
+}
 
 private fun DynamicScheme.themeColors(): ColorScheme {
     val useFixedColors = specVersion == ColorSpec.SpecVersion.SPEC_2021
+    val surface = Hct.fromInt(surfaceContainer)
+    val seedChroma = (sourceColorHct.chroma / 3).coerceAtMost(24.0)
+    val surfaces = TonalPalette.fromHueAndChroma(
+        surface.hue,
+        if (variant == Variant.MONOCHROME) surface.chroma else maxOf(surface.chroma, seedChroma),
+    )
     return ColorScheme(
         primary = Color(if (useFixedColors) primaryFixed else primary),
         primaryDim = Color(primaryDim ?: primaryFixedDim),
@@ -60,13 +74,14 @@ private fun DynamicScheme.themeColors(): ColorScheme {
         tertiaryContainer = Color(tertiaryContainer),
         onTertiary = Color(if (useFixedColors) onTertiaryFixed else onTertiary),
         onTertiaryContainer = Color(onTertiaryContainer),
-        surfaceContainerLow = Color(surfaceContainerLow),
-        surfaceContainer = Color(surfaceContainer),
-        surfaceContainerHigh = Color(surfaceContainerHigh),
+        surfaceContainerLow = Color(surfaces.tone(15)),
+        surfaceContainer = Color(surfaces.tone(20)),
+        surfaceContainerHigh = Color(surfaces.tone(30)),
         onSurface = Color(onSurface),
         onSurfaceVariant = Color(onSurfaceVariant),
         outline = Color(outline),
         outlineVariant = Color(outlineVariant),
+        background = Color.Black,
         onBackground = Color(onBackground),
         error = Color(error),
         errorDim = Color(errorDim ?: Hct.fromInt(errorContainer).withTone(68.0).toInt()),
@@ -81,31 +96,45 @@ fun WalnxDoTheme(
     settings: ThemeSettings,
     content: @Composable () -> Unit,
 ) {
-    val system = if (settings.dynamicColor) dynamicColorScheme(LocalContext.current) else null
+    val seed = themeSeedColor(settings)
     val style = settings.compatiblePaletteStyle
     val spec = settings.colorSpec
-    val highContrast = settings.highContrast
-    val colors = remember(system, settings) {
-        val standard = style == PaletteStyle.TonalSpot && spec == ColorSpec.SpecVersion.SPEC_2021
-        val palette = when {
-            // Keep the Wear black background when using watch face colors.
-            settings.dynamicColor && standard -> {
-                val defaults = ColorScheme()
-                system?.copy(background = defaults.background) ?: defaults
-            }
-            else -> {
-                val seed = if (settings.dynamicColor) system?.primary?.toArgb() ?: DefaultSeedColor else settings.seedColor
-                style.createScheme(
-                    Hct.fromInt(seed), true, if (highContrast) 1.0 else 0.0, spec, DynamicScheme.Platform.WATCH,
-                ).themeColors()
-            }
-        }
-        if (highContrast) palette.copy(onSurfaceVariant = palette.onSurface, outlineVariant = palette.outline) else palette
+    val colors = remember(seed, style, spec) {
+        style.createScheme(Hct.fromInt(seed), true, 0.0, spec, DynamicScheme.Platform.WATCH).themeColors()
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = remember { Typography() },
+        typography = managerTypography(settings.highContrast),
         motionScheme = MotionScheme.expressive(),
-        content = content,
+    ) {
+        // Foundation 1.13.1 can detach an overscroll delegate twice when recycling rows.
+        CompositionLocalProvider(LocalOverscrollFactory provides null, content = content)
+    }
+}
+
+@Composable
+private fun managerTypography(highContrast: Boolean): Typography {
+    val original = MaterialTheme.typography
+    if (!highContrast) return original
+    fun TextStyle.withContrast() = copy(shadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(1.5f, 1.5f), 0f))
+    return original.copy(
+        displayLarge = original.displayLarge.withContrast(),
+        displayMedium = original.displayMedium.withContrast(),
+        displaySmall = original.displaySmall.withContrast(),
+        titleLarge = original.titleLarge.withContrast(),
+        titleMedium = original.titleMedium.withContrast(),
+        titleSmall = original.titleSmall.withContrast(),
+        labelLarge = original.labelLarge.withContrast(),
+        labelMedium = original.labelMedium.withContrast(),
+        labelSmall = original.labelSmall.withContrast(),
+        bodyLarge = original.bodyLarge.withContrast(),
+        bodyMedium = original.bodyMedium.withContrast(),
+        bodySmall = original.bodySmall.withContrast(),
+        bodyExtraSmall = original.bodyExtraSmall.withContrast(),
+        numeralExtraLarge = original.numeralExtraLarge.withContrast(),
+        numeralLarge = original.numeralLarge.withContrast(),
+        numeralMedium = original.numeralMedium.withContrast(),
+        numeralSmall = original.numeralSmall.withContrast(),
+        numeralExtraSmall = original.numeralExtraSmall.withContrast(),
     )
 }
