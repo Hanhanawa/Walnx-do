@@ -1,5 +1,6 @@
 package com.hanhanawa.walnxdo.ui.screen.topic
 
+import com.hanhanawa.walnxdo.ui.component.rememberDialogExit
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,8 +36,7 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.TopicPost
-import com.hanhanawa.walnxdo.model.rememberTopicPostView
+import com.hanhanawa.walnxdo.ui.state.rememberTopicPostView
 import com.hanhanawa.walnxdo.ui.component.ComposeFloatingActionBar
 import com.hanhanawa.walnxdo.ui.component.EmptyState
 import com.hanhanawa.walnxdo.ui.component.IconAction
@@ -61,26 +61,28 @@ private const val BodyStart = 2
 @Composable
 internal fun TopicReaderScreen(
     route: AppRoute.TopicReader,
-    extraReplies: List<TopicPost>,
     onBack: () -> Unit,
     onOpenMermaid: () -> Unit,
 ) {
     val title = stringResource(R.string.reader_mode)
-    val detail = rememberTopicPostView(route.topicId, extraReplies)?.detail
+    val detail = rememberTopicPostView(route.topicId)?.detail
         ?: return LoadFailurePage(R.string.failure_topic_not_found, onBack)
     val post = detail.posts.firstOrNull { it.floor == 1 && it.id == route.postId }
-    if (post == null || post.markdown.isBlank()) {
+    if (post == null || post.content.isBlank()) {
         ScreenList(pageTitle = title, onBack = onBack) { spec ->
             item { EmptyState(spec, Icons.Rounded.Info, stringResource(R.string.reader_unavailable)) }
         }
         return
     }
+    ReadingProgress(route.topicId) { post }
     val state = rememberTransformingLazyColumnState()
     val insets = readingJumpInsets()
-    val prepared = rememberReadingDocument(post.markdown)
+    val prepared = rememberReadingDocument(post)
     CompositionLocalProvider(LocalReadingDocument provides prepared) {
         MarkdownDocument(
-            markdown = post.markdown,
+            markdown = post.content,
+            format = post.format,
+            loadPostImages = post.cooked != null,
             onOpenMermaid = { onOpenMermaid() },
             reveal = { state.scrollItemToTop(BodyStart + it, insets) },
         ) { document, gutter ->
@@ -212,7 +214,13 @@ internal fun TopicReaderScreen(
             if (contents) {
                 val current = (headings.lastOrNull { it.blockIndex <= chapterBlock } ?: headings.firstOrNull())?.blockIndex
                 val base = headings.minOfOrNull { it.level } ?: 1
-                LongPressMenuPage(title = stringResource(R.string.reader_contents), onDismissRequest = { contents = false }) { spec ->
+                val exit = rememberDialogExit({ contents = false })
+                LongPressMenuPage(
+                    title = stringResource(R.string.reader_contents),
+                    icon = Icons.AutoMirrored.Rounded.List,
+                    onDismissRequest = exit.cancel,
+                    modifier = exit.modifier,
+                ) { spec ->
                     items(headings.size, key = { "heading-${headings[it].blockIndex}" }) { index ->
                         val heading = headings[index]
                         val selected = heading.blockIndex == current
@@ -223,8 +231,7 @@ internal fun TopicReaderScreen(
                             secondaryText = if (selected) stringResource(R.string.reader_toc_active) else stringResource(R.string.reader_chapter, index + 1),
                             modifier = Modifier.padding(start = 6.dp * (heading.level - base).coerceAtMost(3)),
                             onClick = {
-                                if (!jumping) {
-                                    contents = false
+                                if (!jumping) exit.afterClose {
                                     previous = if (lastBlock < 0) 0 else lastBlock + BodyStart
                                     previousOffset = if (lastBlock < 0) 0 else lastOffset
                                     previousTop = if (lastBlock < 0) null else lastTop

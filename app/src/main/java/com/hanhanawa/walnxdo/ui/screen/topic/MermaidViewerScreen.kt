@@ -13,9 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Schema
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,8 +28,7 @@ import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.TopicPost
-import com.hanhanawa.walnxdo.model.rememberTopicPostView
+import com.hanhanawa.walnxdo.ui.state.rememberTopicPostView
 import com.hanhanawa.walnxdo.ui.component.ActionButton
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
 import com.hanhanawa.walnxdo.ui.component.EmptyState
@@ -39,7 +36,10 @@ import com.hanhanawa.walnxdo.ui.component.InfoCard
 import com.hanhanawa.walnxdo.ui.component.LoadFailureContent
 import com.hanhanawa.walnxdo.ui.component.LoadFailurePage
 import com.hanhanawa.walnxdo.ui.component.ScreenList
+import com.hanhanawa.walnxdo.ui.component.markdown.sourceCode
+import com.hanhanawa.walnxdo.ui.component.markdown.sourceLanguage
 import com.hanhanawa.walnxdo.ui.component.rememberAppContext
+import com.hanhanawa.walnxdo.data.copyText
 
 private fun parseMermaidNodes(code: String): List<String> {
     val labels = Regex("\\[([^\\]]+)]").findAll(code).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
@@ -57,21 +57,23 @@ private fun parseMermaidNodes(code: String): List<String> {
 @Composable
 fun MermaidViewerScreen(
     topicId: Long,
-    extraReplies: List<TopicPost> = emptyList(),
     onBack: () -> Unit,
 ) {
     val context = rememberAppContext()
-    val detail = rememberTopicPostView(topicId, extraReplies)?.detail
+    val detail = rememberTopicPostView(topicId)?.detail
         ?: return LoadFailurePage(R.string.failure_topic_not_found, onBack)
-    val blocks = remember(detail.posts) { detail.mermaidBlocks() }
+    val elements = rememberReadingElements(detail, "pre")
+    val blocks = remember(elements) {
+        elements.orEmpty().filter { it.sourceLanguage().equals("mermaid", ignoreCase = true) }
+            .map { it.sourceCode().trim() }.filter { it.isNotBlank() }
+    }
     var index by rememberSaveable(topicId) { mutableIntStateOf(0) }
-    var copied by rememberSaveable { mutableStateOf(false) }
     val safeIndex = index.coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
     val code = blocks.getOrNull(safeIndex).orEmpty()
     val nodes = remember(code) { parseMermaidNodes(code) }
     val scheme = MaterialTheme.colorScheme
 
-    ScreenList(pageTitle = stringResource(R.string.mermaid_title), onBack = onBack) { spec ->
+    ScreenList(pageTitle = stringResource(R.string.mermaid_title), onBack = onBack, isLoading = elements == null) { spec ->
         if (blocks.isEmpty()) {
             item { EmptyState(spec, Icons.Rounded.Schema, stringResource(R.string.mermaid_empty)) }
         } else {
@@ -157,7 +159,10 @@ fun MermaidViewerScreen(
                     ActionButton(
                         icon = Icons.Rounded.ContentCopy,
                         label = stringResource(R.string.mermaid_copy),
-                        onClick = { copied = true },
+                        onClick = {
+                            val message = context.copyText(code, context.getString(R.string.mermaid_copied))
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -173,12 +178,6 @@ fun MermaidViewerScreen(
                     )
                 }
             }
-        }
-    }
-    LaunchedEffect(copied) {
-        if (copied) {
-            Toast.makeText(context, context.getString(R.string.mermaid_copied), Toast.LENGTH_SHORT).show()
-            copied = false
         }
     }
 }

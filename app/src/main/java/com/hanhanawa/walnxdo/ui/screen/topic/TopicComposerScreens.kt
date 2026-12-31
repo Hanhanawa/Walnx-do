@@ -1,8 +1,19 @@
 package com.hanhanawa.walnxdo.ui.screen.topic
 
+import com.hanhanawa.walnxdo.model.PostVoting
+import com.hanhanawa.walnxdo.ui.state.LocalComposerLimits
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
+import com.hanhanawa.walnxdo.ui.state.LocalForumSections
+import com.hanhanawa.walnxdo.ui.state.newTopicDraftKey
+import com.hanhanawa.walnxdo.data.forum.ForumResult
+import com.hanhanawa.walnxdo.data.forum.PickedAttachment
+import androidx.compose.runtime.LaunchedEffect
+import com.hanhanawa.walnxdo.ui.state.message
+import com.hanhanawa.walnxdo.model.TopicPost
+import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -13,9 +24,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
@@ -36,35 +46,28 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
-import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.ComposerDefaults
-import com.hanhanawa.walnxdo.model.LocalTopicRevision
-import com.hanhanawa.walnxdo.model.PollResultVisibility
-import com.hanhanawa.walnxdo.model.topicDetailFor
-import com.hanhanawa.walnxdo.ui.component.ActionButton
+import com.hanhanawa.walnxdo.ui.component.CategoryIcon
+import com.hanhanawa.walnxdo.ui.state.topicDetailFor
+import com.hanhanawa.walnxdo.ui.state.ForumLoad
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
 import com.hanhanawa.walnxdo.ui.component.Badge
-import com.hanhanawa.walnxdo.ui.component.ChipEmphasis
-import com.hanhanawa.walnxdo.ui.component.CompactChipButton
 import com.hanhanawa.walnxdo.ui.component.ComposeInputCard
 import com.hanhanawa.walnxdo.ui.component.ConfirmDialog
-import com.hanhanawa.walnxdo.ui.component.DialogIcon
 import com.hanhanawa.walnxdo.ui.component.EditorActionRow
 import com.hanhanawa.walnxdo.ui.component.IconAction
 import com.hanhanawa.walnxdo.ui.component.InfoCard
 import com.hanhanawa.walnxdo.ui.component.LoadFailurePage
 import com.hanhanawa.walnxdo.ui.component.MarkdownFormatDialog
-import com.hanhanawa.walnxdo.ui.component.NoticeDialog
 import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.ScreenListDefaults
 import com.hanhanawa.walnxdo.ui.component.WearHtmlContent
 import com.hanhanawa.walnxdo.ui.component.composeEditorPanel
+import com.hanhanawa.walnxdo.ui.component.appendMarkdownBlock
 import com.hanhanawa.walnxdo.ui.component.draftText
 import com.hanhanawa.walnxdo.ui.component.editorActions
 import com.hanhanawa.walnxdo.ui.component.editorHeight
@@ -78,12 +81,15 @@ import com.hanhanawa.walnxdo.ui.component.settings.ChoicePage
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsSwitchWidget
 import com.hanhanawa.walnxdo.ui.navigation.SubNavigation
-import com.hanhanawa.walnxdo.ui.state.AppPreferences
 import com.hanhanawa.walnxdo.ui.state.LocalDraft
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
 
 @Composable
-private fun TransformingLazyColumnItemScope.TopicTitleInput(spec: TransformationSpec, input: TextFieldState) {
+private fun TransformingLazyColumnItemScope.TopicTitleInput(
+    spec: TransformationSpec,
+    input: TextFieldState,
+    placeholder: String? = null,
+) {
     ScaledItem(transformationSpec = spec) {
         ComposeInputCard(
             input = input,
@@ -91,98 +97,110 @@ private fun TransformingLazyColumnItemScope.TopicTitleInput(spec: Transformation
             singleLine = true,
             modifier = Modifier.fillMaxWidth().height(editorHeight(80.dp)),
             title = stringResource(R.string.composer_title),
-            placeholder = stringResource(R.string.composer_title_hint),
+            placeholder = placeholder ?: stringResource(R.string.composer_title_hint),
         )
     }
 }
 
 @Composable
-fun CreateTopicScreen(
+private fun rememberAttachmentPickers(
+    files: MutableList<PickedAttachment>,
+    names: MutableList<String>,
+    onInsert: (String) -> Unit,
+): Pair<() -> Unit, () -> Unit> {
+    val context = rememberAppContext()
+    fun insert(uri: Uri, image: Boolean) {
+        val fallback = if (image) R.string.composer_picked_image else R.string.composer_picked_attachment
+        val name = queryDisplayName(context, uri, context.getString(fallback))
+        files.add(PickedAttachment(context, uri, name))
+        names.add(name)
+        onInsert(if (image) "![$name]($uri)" else "[$name]($uri)")
+    }
+    val image = rememberSystemImagePicker { insert(it, image = true) }
+    val document = rememberSystemDocumentPicker { insert(it, image = false) }
+    return image to document
+}
+
+private fun Context.attachmentLabel(names: List<String>): String {
+    if (names.isEmpty()) return getString(R.string.composer_add_attachment)
+    return getString(R.string.composer_inserted_files, names.size, names.joinToString(getString(R.string.composer_post_type_join)))
+}
+
+@Composable
+internal fun CreateTopicScreen(
     draftKey: String = "new",
-    onSubmit: (LocalDraft) -> Unit,
+    site: ForumLoad,
+    onRetrySite: () -> Unit,
+    onSubmit: (LocalDraft, Long) -> Unit,
     onBack: () -> Unit,
 ) {
-    val key = rememberSaveable(draftKey) {
-        if (draftKey == "new") java.util.UUID.randomUUID().toString() else draftKey
-    }
-    val saved = LocalForumStore.drafts.firstOrNull { it.key == key } ?: LocalDraft(key)
+    val actions = LocalForumActions.current
+    val sections = LocalForumSections.current
+    val limits = LocalComposerLimits.current
+    val key = rememberSaveable(draftKey) { if (draftKey == "new") newTopicDraftKey() else draftKey }
+    val original = remember(key, sections) { LocalForumStore.draft(key) }
+    if (draftKey != "new" && original == null) return LoadFailurePage(R.string.failure_draft_not_found, onBack)
+    var saved by remember(key) { mutableStateOf(original ?: LocalDraft(key)) }
     val titleInput = rememberSaveable(key, saver = TextFieldState.Saver) { TextFieldState(saved.title) }
     val bodyInput = rememberSaveable(key, saver = TextFieldState.Saver) { TextFieldState(saved.body) }
-    var category by rememberSaveable(key) { mutableStateOf(saved.category) }
+    var categoryId by rememberSaveable(key) { mutableStateOf(saved.categoryId) }
     var selectedTags by rememberSaveable(key) { mutableStateOf(saved.tags) }
-    var topicType by rememberSaveable(key) { mutableStateOf(saved.topicType) }
-    val typeLabel = stringResource(
-        when (topicType) {
-            ComposerDefaults.TopicTypeNormal -> R.string.composer_type_normal
-            ComposerDefaults.TopicTypeQuestion -> R.string.composer_type_question
-            ComposerDefaults.TopicTypeShare -> R.string.composer_type_share
-            else -> R.string.composer_type_discussion
-        },
-    )
-    var selectedTemplateName by rememberSaveable(key) { mutableStateOf(saved.template) }
+    var selectedType by rememberSaveable(key) { mutableStateOf(saved.archetypeId) }
+    var selectedVoting by rememberSaveable(key) { mutableStateOf(saved.postVoting) }
     var preview by rememberSaveable { mutableStateOf(false) }
-    var showTagValidation by rememberSaveable { mutableStateOf(false) }
-
     var showPublishConfirm by rememberSaveable { mutableStateOf(false) }
-    var pollEnabled by rememberSaveable(key) { mutableStateOf(saved.pollEnabled) }
-    val pollQuestionInput = rememberSaveable(key, saver = TextFieldState.Saver) { TextFieldState(saved.pollQuestion) }
-    var optionCount by rememberSaveable(key) { mutableIntStateOf(saved.pollOptions.size) }
-    val pollOptions = List(optionCount) { index ->
-        rememberSaveable(key, index, saver = TextFieldState.Saver) {
-            TextFieldState(saved.pollOptions.getOrNull(index).orEmpty())
-        }
-    }
-    var pollMultiple by rememberSaveable(key) { mutableStateOf(saved.pollMultiple) }
-    var pollRating by rememberSaveable(key) { mutableStateOf(saved.pollRating) }
-    var pollVisibility by rememberSaveable(key) { mutableStateOf(saved.pollVisibility) }
-    var pollDeadline by rememberSaveable(key) { mutableStateOf(saved.pollDeadline) }
     var showFormatDialog by rememberSaveable { mutableStateOf(false) }
     val attachments = rememberSaveable(key) { mutableStateListOf<String>().apply { addAll(saved.attachments) } }
-    val categories = LocalForumStore.categories.toList()
-    val activeCategory = categories.firstOrNull { it.name == category }
-    val minRequiredTags = activeCategory?.minimumRequiredTags ?: 0
-    val maxAllowedTags = activeCategory?.maximumTags ?: 0
-    val tagsValid = selectedTags.size in minRequiredTags..maxAllowedTags
-    val topicTemplates = listOfNotNull(
-        Triple(ComposerDefaults.TemplateNone, stringResource(R.string.composer_template_none), ""),
-        Triple("question", stringResource(R.string.composer_template_question), stringResource(R.string.composer_template_question_body)),
-        Triple("tool", stringResource(R.string.composer_template_tool), stringResource(R.string.composer_template_tool_body)),
-        Triple("discussion", stringResource(R.string.composer_template_discussion), stringResource(R.string.composer_template_discussion_body)),
-        activeCategory?.topicTemplate?.takeIf { it.isNotBlank() }?.let {
-            Triple("category", stringResource(R.string.composer_template_category), it)
-        },
-    )
-    val templateLabel = topicTemplates.firstOrNull { it.first == selectedTemplateName }?.second ?: stringResource(R.string.composer_template_none)
-    fun appendMarkdown(snippet: String) {
-        if (bodyInput.draftText.isNotEmpty() && !bodyInput.draftText.endsWith("\n")) bodyInput.draftText += "\n"
-        bodyInput.draftText += snippet
-        if (!snippet.endsWith("\n")) bodyInput.draftText += "\n"
+    val files = remember(key) { saved.pickedFiles.toMutableList() }
+    val categories = LocalForumStore.composerCategories
+    val activeCategory = categories.firstOrNull { it.id == categoryId }
+    val types = LocalForumStore.topicTypes.filter {
+        it.id != "banner" || actions.canCreateBanner && activeCategory?.restricted == false
+    }
+    val topicType = types.firstOrNull { it.id == selectedType } ?: types.firstOrNull()
+    val voting = when {
+        limits.postVotingEnabled == false -> null
+        activeCategory?.postVoting == PostVoting.Only -> true
+        activeCategory?.postVoting == PostVoting.Default -> selectedVoting ?: true
+        activeCategory?.postVoting == PostVoting.Optional -> selectedVoting ?: false
+        else -> null
+    }
+    val minimumTags = activeCategory?.minimumRequiredTags ?: 0
+    val tagHint = when {
+        selectedTags.size < minimumTags -> stringResource(R.string.composer_tag_need_more, minimumTags - selectedTags.size)
+        limits.maxTags != null && selectedTags.size > limits.maxTags ->
+            stringResource(R.string.composer_tag_remove, selectedTags.size - limits.maxTags)
+        else -> null
+    }
+    val canTag = LocalForumStore.canTagTopics && activeCategory != null
+    val categoryTemplate = activeCategory?.topicTemplate.orEmpty()
+    val canChooseTemplate = categoryTemplate.isNotBlank() || sections.templates != null
+    val canInsertPoll = actions.canCreatePoll && limits.pollEnabled != false
+    val context = rememberAppContext()
+    val insertMarkdown: (String) -> Unit = { snippet ->
+        bodyInput.appendMarkdownBlock(snippet)
         preview = false
     }
-    val context = rememberAppContext()
-    val pickImage = rememberSystemImagePicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_image))
-        attachments.add(name)
-        appendMarkdown("![$name]($uri)")
-    }
-    val pickAttachment = rememberSystemDocumentPicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_attachment))
-        attachments.add(name)
-        appendMarkdown("[$name]($uri)")
-    }
+    val (pickImage, pickAttachment) = rememberAttachmentPickers(files, attachments, insertMarkdown)
 
     SubNavigation { page, open, back ->
         if (page == "category") {
             ChoicePage(
                 title = stringResource(R.string.composer_choose_category),
-                choices = categories.map {
-                    it.name to stringResource(R.string.composer_category_choice, it.name, it.topicCount)
-                },
-                selected = category,
+                choices = categories.map { it.id.toString() to it.name },
+                selected = categoryId.toString(),
+                iconContent = { CategoryIcon(it.toLong()) },
                 onBack = back,
-                onChoose = {
-                    category = it
-                    topicType = categories.first { item -> item.name == it }.defaultTopicType
+                onChoose = { value ->
+                    val next = categories.first { it.id == value.toLong() }
+                    if (next.id != categoryId) {
+                        if (bodyInput.draftText.isBlank() || bodyInput.draftText == categoryTemplate) {
+                            bodyInput.draftText = next.topicTemplate
+                        }
+                        if (next.restricted && selectedType == "banner") selectedType = null
+                        categoryId = next.id
+                        selectedVoting = null
+                    }
                     back()
                 },
             )
@@ -191,75 +209,40 @@ fun CreateTopicScreen(
         if (page == "type") {
             ChoicePage(
                 title = stringResource(R.string.composer_type_title),
-                choices = listOf(
-                    ComposerDefaults.TopicTypeNormal to stringResource(R.string.composer_type_normal_desc),
-                    ComposerDefaults.TopicTypeDiscussion to stringResource(R.string.composer_type_discussion_desc),
-                    ComposerDefaults.TopicTypeQuestion to stringResource(R.string.composer_type_question_desc),
-                    ComposerDefaults.TopicTypeShare to stringResource(R.string.composer_type_share_desc),
-                ),
-                selected = topicType,
+                choices = types.map { it.id to it.name },
+                selected = topicType?.id.orEmpty(),
                 onBack = back,
                 onChoose = {
-                    topicType = it
+                    selectedType = it
                     back()
                 },
             )
             return@SubNavigation
         }
         if (page == "template") {
-            ChoicePage(
-                title = stringResource(R.string.composer_template_title),
-                choices = topicTemplates.map { (key, label, text) ->
-                    key to if (text.isBlank()) stringResource(R.string.composer_template_none_desc) else label
-                },
-                selected = selectedTemplateName,
-                onBack = back,
-                onChoose = { key ->
-                    selectedTemplateName = key
-                    val templateText = topicTemplates.firstOrNull { it.first == key }?.third.orEmpty()
-                    if (templateText.isNotBlank()) {
-                        bodyInput.draftText = if (bodyInput.draftText.isBlank()) templateText else bodyInput.draftText.trimEnd() + "\n\n" + templateText
-                        preview = false
-                    }
-                    back()
-                },
-            )
+            TopicTemplatePage(categoryTemplate, titleInput.draftText, back) { title, text ->
+                if (titleInput.draftText.isBlank()) titleInput.draftText = title
+                if (bodyInput.draftText.isNotBlank() && bodyInput.draftText != categoryTemplate) {
+                    insertMarkdown(text)
+                    return@TopicTemplatePage back()
+                }
+                bodyInput.draftText = text
+                preview = false
+                back()
+            }
             return@SubNavigation
         }
         if (page == "tags") {
-            ScreenList(
-                pageTitle = stringResource(R.string.composer_choose_tags),
-                onBack = back,
-            ) { spec ->
-                items(LocalForumStore.tags.distinct(), key = { "tag-choice-$it" }) { tagItem ->
-                    val checked = tagItem in selectedTags
-                    val limitReached = !checked && selectedTags.size >= maxAllowedTags
-                    ActionButton(
-                        transformationSpec = spec,
-                        icon = if (checked) Icons.Rounded.Check else Icons.Rounded.LocalOffer,
-                        label = "#$tagItem",
-                        enabled = checked || !limitReached,
-                        colors = if (checked) ButtonDefaults.filledVariantButtonColors() else ButtonDefaults.filledTonalButtonColors(),
-                        onClick = {
-                            selectedTags = if (checked) selectedTags - tagItem else selectedTags + tagItem
-                        },
-                    )
-                }
-                item(key = "tag-done") {
-                    ActionButton(
-                        transformationSpec = spec,
-                        icon = Icons.Rounded.Check,
-                        label = stringResource(R.string.composer_tag_done, selectedTags.size),
-                        secondaryText = when {
-                            selectedTags.size < minRequiredTags -> stringResource(R.string.composer_tag_need_more, minRequiredTags - selectedTags.size)
-                            selectedTags.size > maxAllowedTags -> stringResource(R.string.composer_tag_remove, selectedTags.size - maxAllowedTags)
-                            else -> null
-                        },
-                        enabled = tagsValid,
-                        colors = ButtonDefaults.buttonColors(),
-                        onClick = back,
-                    )
-                }
+            TopicTagsPage(categoryId, selectedTags, minimumTags, back) {
+                selectedTags = it
+                back()
+            }
+            return@SubNavigation
+        }
+        if (page == "poll" && canInsertPoll) {
+            PollEditor(bodyInput.draftText, back) {
+                insertMarkdown(it)
+                back()
             }
             return@SubNavigation
         }
@@ -268,20 +251,36 @@ fun CreateTopicScreen(
             bodyInput.draftText += it
             preview = false
         }
-        val canPublish = titleInput.draftText.isNotBlank() && bodyInput.draftText.isNotBlank()
-        val publish = {
-            if (canPublish) {
-                showTagValidation = !tagsValid
-                showPublishConfirm = tagsValid
-            }
-        }.takeIf { AppPreferences.loggedIn && activeCategory != null }
-        val draft = LocalDraft(
-            key = key, title = titleInput.draftText, body = bodyInput.draftText, category = category, tags = selectedTags,
-            topicType = topicType, template = selectedTemplateName, attachments = attachments.toList(),
-            pollEnabled = pollEnabled, pollQuestion = pollQuestionInput.draftText, pollOptions = pollOptions.map { it.draftText },
-            pollMultiple = pollMultiple, pollRating = pollRating, pollVisibility = pollVisibility, pollDeadline = pollDeadline,
+        val edited = saved.copy(
+            title = titleInput.draftText, body = bodyInput.draftText, categoryId = categoryId,
+            tags = selectedTags, archetypeId = selectedType, postVoting = selectedVoting,
+            attachments = attachments.toList(), pickedFiles = files.toList(),
         )
-        val exit = rememberEditorBack(preview, draft != saved, { preview = false }, onBack)
+        val draft = edited.copy(
+            category = activeCategory?.name ?: saved.category,
+            archetypeId = topicType?.id ?: selectedType,
+            postVoting = voting,
+        )
+        val unchangedTemplate = categoryTemplate.isNotBlank() && draft.body.trim() == categoryTemplate.trim()
+        val canPublish = actions.canCreateTopic && !actions.sending && activeCategory != null &&
+            draft.title.isNotBlank() && draft.body.isNotBlank() && !unchangedTemplate && (tagHint == null || canTag)
+        val publish = {
+            if (canPublish && tagHint != null) open("tags")
+            if (canPublish && tagHint == null) showPublishConfirm = true
+        }.takeIf { actions.canCreateTopic }
+        val saveDraft = {
+            actions.saveDraft(draft) {
+                val remote = LocalForumStore.serverDrafts.first { it.key == draft.cloudKey }
+                if (bodyInput.draftText == draft.body) {
+                    bodyInput.draftText = remote.body
+                    files.clear()
+                    attachments.clear()
+                }
+                saved = edited.copy(body = remote.body, remote = remote, attachments = emptyList(), pickedFiles = emptyList())
+                Toast.makeText(context, R.string.draft_synced, Toast.LENGTH_SHORT).show()
+            }
+        }
+        val exit = rememberEditorBack(preview, edited != saved, { preview = false }, onBack)
         ScreenList(
             modifier = Modifier.imePadding(),
             pageTitle = stringResource(R.string.composer_publish_topic),
@@ -289,11 +288,12 @@ fun CreateTopicScreen(
             onBack = exit,
             onConfirm = publish,
             confirmLabel = stringResource(R.string.composer_publish),
+            confirmIcon = Icons.AutoMirrored.Rounded.Send,
             confirmEnabled = canPublish,
             itemSpacing = ScreenListDefaults.FormItemSpacing,
         ) { spec ->
             item(key = "composer-title") {
-                TopicTitleInput(spec, titleInput)
+                TopicTitleInput(spec, titleInput, activeCategory?.titlePlaceholder)
             }
             composeEditorPanel(
                 transformationSpec = spec,
@@ -322,197 +322,121 @@ fun CreateTopicScreen(
                     spec,
                     IconAction(Icons.Rounded.DeleteSweep, stringResource(R.string.action_clear)) {
                         bodyInput.draftText = ""
+                        files.clear()
                         attachments.clear()
                         preview = false
                     },
-                    IconAction(Icons.Rounded.Save, stringResource(R.string.composer_save_draft)) {
-                        LocalForumStore.saveDraft(draft)
-                        Toast.makeText(context, context.getString(R.string.composer_draft_saved), Toast.LENGTH_SHORT).show()
-                    },
+                    IconAction(
+                        Icons.Rounded.Save,
+                        stringResource(R.string.composer_save_draft),
+                        saveDraft,
+                        enabled = !actions.sending && edited != saved && (draft.title.isNotBlank() || draft.body.isNotBlank()),
+                    ).takeIf { actions.writable },
                 )
             }
             item(key = "composer-category") {
                 SettingsJumpPageWidget(
                     spec = spec,
-                    icon = Icons.Rounded.Category,
-                    title = activeCategory?.let { stringResource(R.string.composer_category_label, it.name) }
-                        ?: stringResource(R.string.composer_choose_category),
-                    enabled = categories.isNotEmpty(),
-                    onClick = { open("category") },
-                )
-            }
-            item(key = "composer-type-template") {
-                EditorActionRow(
-                    spec,
-                    IconAction(Icons.AutoMirrored.Rounded.Article, stringResource(R.string.composer_type_label, typeLabel)) {
-                        open("type")
+                    icon = Icons.Rounded.Category.takeIf { activeCategory == null },
+                    iconContent = activeCategory?.let { category -> { CategoryIcon(category.id) } },
+                    title = when {
+                        activeCategory != null -> stringResource(R.string.composer_category_label, activeCategory.name)
+                        categories.isNotEmpty() -> stringResource(R.string.composer_choose_category)
+                        site.loading -> stringResource(R.string.wear_loading)
+                        site.failure != null -> stringResource(R.string.network_retry)
+                        else -> stringResource(R.string.composer_no_categories)
                     },
-                    IconAction(Icons.Rounded.Description, stringResource(R.string.composer_template_label, templateLabel)) {
-                        open("template")
+                    enabled = categories.isNotEmpty() || site.failure != null,
+                    description = when {
+                        unchangedTemplate -> stringResource(R.string.composer_edit_template)
+                        categories.isEmpty() -> site.failure?.let { stringResource(it.message) }
+                        else -> null
+                    },
+                    onClick = {
+                        if (categories.isEmpty()) return@SettingsJumpPageWidget onRetrySite()
+                        open("category")
                     },
                 )
             }
-            item(key = "composer-tags") {
-                SettingsJumpPageWidget(
-                    spec = spec,
-                    icon = Icons.Rounded.LocalOffer,
-                    title = selectedTags.takeIf { it.isNotEmpty() }?.let { tags ->
-                        stringResource(R.string.composer_tags_label, tags.joinToString(" ") { "#$it" })
-                    } ?: stringResource(R.string.composer_choose_tags),
-                    enabled = activeCategory != null && LocalForumStore.tags.isNotEmpty(),
-                    colors = if (tagsValid) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                    onClick = { open("tags") },
-                )
+            if (canTag) {
+                item(key = "composer-tags") {
+                    SettingsJumpPageWidget(
+                        spec, stringResource(R.string.composer_choose_tags), { open("tags") },
+                        icon = Icons.Rounded.LocalOffer,
+                        description = tagHint ?: selectedTags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" },
+                    )
+                }
             }
-            item(key = "composer-poll") {
-                SettingsSwitchWidget(
-                    transformationSpec = spec,
-                    label = stringResource(R.string.composer_poll_add),
-                    checked = pollEnabled,
-                    onCheckedChange = { pollEnabled = it },
-                    icon = Icons.Rounded.Poll,
-                )
+            if (topicType != null && types.size > 1) {
+                item(key = "composer-type") {
+                    SettingsJumpPageWidget(
+                        spec, stringResource(R.string.composer_type_title), { open("type") },
+                        icon = Icons.AutoMirrored.Rounded.Article,
+                        description = topicType.name,
+                    )
+                }
             }
-            if (pollEnabled) {
-                item {
-                    InfoCard(
-                        transformationSpec = spec,
-                        modifier = Modifier.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
-                        shape = ButtonDefaults.shape,
-                        contentPadding = ButtonDefaults.ContentPadding,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Badge(
-                            text = stringResource(R.string.composer_poll_builder),
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                        EditorField(
-                            state = pollQuestionInput,
-                            hint = stringResource(R.string.composer_poll_question),
-                            singleLine = true,
-                        )
-                        pollOptions.forEachIndexed { index, value ->
-                            EditorField(
-                                state = value,
-                                hint = stringResource(R.string.composer_poll_option, index + 1),
-                                singleLine = true,
-                            )
-                        }
-                        if (pollOptions.size < 5) {
-                            ActionButton(
-                                icon = Icons.Rounded.Add,
-                                label = stringResource(R.string.composer_poll_add_option),
-                                colors = ButtonDefaults.filledTonalButtonColors(),
-                                onClick = { optionCount++ },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CompactChipButton(
-                                label = stringResource(R.string.composer_poll_multiple),
-                                onClick = { pollMultiple = !pollMultiple },
-                                modifier = Modifier.weight(1f),
-                                emphasis = if (pollMultiple) ChipEmphasis.HIGH else ChipEmphasis.MEDIUM,
-                            )
-                            CompactChipButton(
-                                label = stringResource(R.string.composer_poll_rating),
-                                onClick = { pollRating = !pollRating },
-                                modifier = Modifier.weight(1f),
-                                emphasis = if (pollRating) ChipEmphasis.HIGH else ChipEmphasis.MEDIUM,
-                            )
-                        }
-                        Text(stringResource(R.string.composer_poll_visibility), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(
-                                PollResultVisibility.Always to stringResource(R.string.composer_poll_visible_short_always),
-                                PollResultVisibility.AfterVote to stringResource(R.string.composer_poll_visible_short_voted),
-                                PollResultVisibility.AfterClose to stringResource(R.string.composer_poll_visible_short_closed),
-                            ).forEach { (mode, label) ->
-                                CompactChipButton(
-                                    label = label,
-                                    onClick = { pollVisibility = mode },
-                                    modifier = Modifier.weight(1f),
-                                    emphasis = if (pollVisibility == mode) ChipEmphasis.HIGH else ChipEmphasis.MEDIUM,
-                                )
-                            }
-                        }
-                        Text(stringResource(R.string.composer_poll_deadline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(
-                                ComposerDefaults.PollDeadlineSevenDays to stringResource(R.string.composer_poll_deadline_7d),
-                                ComposerDefaults.PollDeadlineThirtyDays to stringResource(R.string.composer_poll_deadline_30d),
-                                ComposerDefaults.PollDeadlineNever to stringResource(R.string.composer_poll_deadline_never),
-                            ).forEach { (deadline, label) ->
-                                CompactChipButton(
-                                    label = label,
-                                    onClick = { pollDeadline = deadline },
-                                    modifier = Modifier.weight(1f),
-                                    emphasis = if (pollDeadline == deadline) ChipEmphasis.HIGH else ChipEmphasis.MEDIUM,
-                                )
-                            }
-                        }
-                    }
+            if (voting != null) {
+                item(key = "composer-voting") {
+                    SettingsSwitchWidget(
+                        spec, stringResource(R.string.composer_post_voting), voting,
+                        onCheckedChange = { selectedVoting = it },
+                        enabled = activeCategory?.postVoting != PostVoting.Only,
+                    )
+                }
+            }
+            if (canChooseTemplate) {
+                item(key = "composer-template") {
+                    SettingsJumpPageWidget(
+                        spec, stringResource(R.string.composer_template_title), { open("template") },
+                        icon = Icons.Rounded.Description,
+                    )
+                }
+            }
+            if (canInsertPoll) {
+                item(key = "composer-poll") {
+                    SettingsJumpPageWidget(
+                        spec, stringResource(R.string.composer_poll_add), { open("poll") },
+                        icon = Icons.Rounded.Poll,
+                    )
                 }
             }
         }
 
-        if (showFormatDialog) {
-            MarkdownFormatDialog(
-                visible = true,
-                onDismiss = { showFormatDialog = false },
-                onInsert = { snippet ->
-                    showFormatDialog = false
-                    appendMarkdown(snippet)
-                },
-            )
-        }
-        if (showTagValidation) {
-            NoticeDialog(
-                visible = true,
-                onDismissRequest = { showTagValidation = false },
-                icon = { DialogIcon(Icons.Rounded.LocalOffer) },
-                title = { AutoMarqueeText(stringResource(R.string.composer_tag_validation_title), maxLines = 2) },
-                text = {
-                    AutoMarqueeText(
-                        stringResource(
-                            R.string.composer_tag_validation_desc,
-                            category,
-                            minRequiredTags,
-                            maxAllowedTags,
-                            selectedTags.size,
-                        ),
-                        maxLines = 3,
-                    )
-                },
-                confirmLabel = stringResource(R.string.composer_go_select),
-                showDismissButton = true,
-                onConfirm = {
-                    showTagValidation = false
-                    open("tags")
-                },
-            )
-        }
+        MarkdownFormatDialog(showFormatDialog, onDismiss = { showFormatDialog = false }, onInsert = insertMarkdown)
         ConfirmDialog(
-            visible = showPublishConfirm && publish != null,
+            visible = showPublishConfirm && canPublish,
             title = stringResource(R.string.composer_publish_confirm),
             message = buildString {
-                append("$typeLabel · #$category")
+                topicType?.let { append(it.name).append(" · ") }
+                append("#").append(draft.category)
                 selectedTags.forEach { append(" #$it") }
-                if (pollEnabled) append(stringResource(R.string.composer_publish_has_poll))
+                if (draft.body.contains("[poll", ignoreCase = true)) append(stringResource(R.string.composer_publish_has_poll))
                 append(stringResource(R.string.composer_publish_confirm_note))
             },
             icon = Icons.AutoMirrored.Rounded.Article,
             onDismiss = { showPublishConfirm = false },
             onConfirm = {
                 showPublishConfirm = false
-                onSubmit(draft)
-                onBack()
+                activeCategory?.id?.let { onSubmit(draft, it) }
             },
         )
+    }
+}
+
+@Composable
+private fun OriginalPost(post: TopicPost, onBack: () -> Unit, content: @Composable (String) -> Unit) {
+    val actions = LocalForumActions.current
+    var result by remember(post.id) { mutableStateOf<ForumResult<String>?>(null) }
+    var attempt by remember(post.id) { mutableIntStateOf(0) }
+    LaunchedEffect(post.id, attempt) {
+        result = null
+        result = actions.rawPost(post.id)
+    }
+    when (val loaded = result) {
+        null -> ScreenList(isLoading = true, onBack = onBack) {}
+        is ForumResult.Failure -> LoadFailurePage(loaded.reason.message, onBack) { attempt++ }
+        is ForumResult.Success -> content(loaded.value)
     }
 }
 
@@ -524,33 +448,29 @@ fun EditTopicScreen(
     val detail = topicDetailFor(topicId) ?: return LoadFailurePage(R.string.failure_topic_not_found, onBack)
     val mainPost = detail.posts.firstOrNull { it.floor == 1 }
         ?: return LoadFailurePage(R.string.failure_post_not_found, onBack)
-    val titleInput = rememberSaveable(topicId, saver = TextFieldState.Saver) { TextFieldState(detail.title) }
-    val bodyInput = rememberSaveable(mainPost.id, saver = TextFieldState.Saver) { TextFieldState(mainPost.markdown) }
+    OriginalPost(mainPost, onBack) { raw -> EditTopicContent(topicId, mainPost, raw, detail.title, onBack) }
+}
+
+@Composable
+private fun EditTopicContent(topicId: Long, mainPost: TopicPost, raw: String, title: String, onBack: () -> Unit) {
+    val actions = LocalForumActions.current
+    val titleInput = rememberSaveable(topicId, saver = TextFieldState.Saver) { TextFieldState(title) }
+    val bodyInput = rememberSaveable(mainPost.id, saver = TextFieldState.Saver) { TextFieldState(raw) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var showFormatDialog by rememberSaveable { mutableStateOf(false) }
+    val files = remember { mutableListOf<PickedAttachment>() }
     val attachments = remember { mutableStateListOf<String>() }
-    fun appendMarkdown(snippet: String) {
-        if (bodyInput.draftText.isNotEmpty() && !bodyInput.draftText.endsWith("\n")) bodyInput.draftText += "\n"
-        bodyInput.draftText += snippet
-        if (!snippet.endsWith("\n")) bodyInput.draftText += "\n"
+    val context = rememberAppContext()
+    val insertMarkdown: (String) -> Unit = { snippet ->
+        bodyInput.appendMarkdownBlock(snippet)
         preview = false
     }
-    val context = rememberAppContext()
-    val pickImage = rememberSystemImagePicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_image))
-        attachments.add(name)
-        appendMarkdown("![$name]($uri)")
-    }
-    val pickAttachment = rememberSystemDocumentPicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_attachment))
-        attachments.add(name)
-        appendMarkdown("[$name]($uri)")
-    }
+    val (pickImage, pickAttachment) = rememberAttachmentPickers(files, attachments, insertMarkdown)
 
     SubNavigation { page, open, back ->
         if (page == "revisions") {
             TopicRevisionScreen(
-                revisions = LocalForumStore.revisions[mainPost.id].orEmpty(),
+                postId = mainPost.id,
                 currentBody = bodyInput.draftText,
                 onBack = back,
                 onRestore = { restored ->
@@ -562,7 +482,7 @@ fun EditTopicScreen(
         }
 
         val exit = rememberEditorBack(
-            preview, titleInput.draftText != detail.title || bodyInput.draftText != mainPost.markdown,
+            preview, titleInput.draftText != title || bodyInput.draftText != raw,
             { preview = false }, onBack,
         )
         ScreenList(
@@ -572,15 +492,16 @@ fun EditTopicScreen(
             itemSpacing = ScreenListDefaults.FormItemSpacing,
             onBack = exit,
             onConfirm = {
-                LocalForumStore.editedTitles[topicId] = titleInput.draftText
-                LocalForumStore.editedBodies[mainPost.id] = bodyInput.draftText
-                Toast.makeText(context, context.getString(R.string.composer_modified_saved), Toast.LENGTH_SHORT).show()
-                onBack()
+                actions.edit(
+                    topicId, mainPost, titleInput.draftText.takeIf { it != title },
+                    bodyInput.draftText.takeIf { it != raw }, files.toList(), onBack,
+                )
             },
             confirmLabel = stringResource(R.string.composer_save),
+            confirmIcon = Icons.Rounded.Save,
             confirmEnabled = titleInput.draftText.isNotBlank() && bodyInput.draftText.isNotBlank(),
         ) { spec ->
-            item {
+            if (mainPost.canViewHistory && mainPost.editCount > 0) item {
                 SettingsJumpPageWidget(
                     spec = spec,
                     icon = Icons.Rounded.History,
@@ -602,22 +523,12 @@ fun EditTopicScreen(
                 onOpenFormat = { showFormatDialog = true },
                 onOpenImage = pickImage,
                 onOpenAttachment = pickAttachment,
-                attachmentLabel = if (attachments.isEmpty()) context.getString(R.string.composer_add_attachment) else context.getString(R.string.composer_inserted_files, attachments.size, attachments.joinToString(context.getString(R.string.composer_post_type_join))),
+                attachmentLabel = context.attachmentLabel(attachments),
             )
         }
     }
 
-    if (showFormatDialog) {
-        MarkdownFormatDialog(
-            visible = true,
-            onDismiss = { showFormatDialog = false },
-            onInsert = { snippet ->
-                showFormatDialog = false
-                appendMarkdown(snippet)
-            },
-        )
-    }
-
+    MarkdownFormatDialog(showFormatDialog, onDismiss = { showFormatDialog = false }, onInsert = insertMarkdown)
 }
 
 @Composable
@@ -628,49 +539,42 @@ fun EditPostScreen(
 ) {
     val post = topicDetailFor(topicId)?.posts?.firstOrNull { it.id == postId }
         ?: return LoadFailurePage(R.string.failure_post_not_found, onBack)
-    EditPostContent(
-        label = stringResource(R.string.composer_floor_label, post.author, post.floor),
-        initialBody = post.markdown,
-        revisions = LocalForumStore.revisions[postId].orEmpty(),
-        save = { LocalForumStore.editedBodies[postId] = it },
-        onBack = onBack,
-    )
+    val actions = LocalForumActions.current
+    OriginalPost(post, onBack) { raw ->
+        EditPostContent(
+            label = stringResource(R.string.composer_floor_label, post.author, post.floor),
+            initialBody = raw,
+            revisionPostId = postId.takeIf { post.canViewHistory && post.editCount > 0 },
+            save = { text, files -> actions.edit(topicId, post, null, text, files, onBack) },
+            onBack = onBack,
+        )
+    }
 }
 
 @Composable
 internal fun EditPostContent(
     label: String,
     initialBody: String,
-    save: (String) -> Unit,
+    save: (String, List<PickedAttachment>) -> Unit,
     onBack: () -> Unit,
-    revisions: List<LocalTopicRevision> = emptyList(),
+    revisionPostId: Long? = null,
 ) {
     val bodyInput = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState(initialBody) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var showFormatDialog by rememberSaveable { mutableStateOf(false) }
+    val files = remember { mutableListOf<PickedAttachment>() }
     val attachments = remember { mutableStateListOf<String>() }
-    fun appendMarkdown(snippet: String) {
-        if (bodyInput.draftText.isNotEmpty() && !bodyInput.draftText.endsWith("\n")) bodyInput.draftText += "\n"
-        bodyInput.draftText += snippet
-        if (!snippet.endsWith("\n")) bodyInput.draftText += "\n"
+    val context = rememberAppContext()
+    val insertMarkdown: (String) -> Unit = { snippet ->
+        bodyInput.appendMarkdownBlock(snippet)
         preview = false
     }
-    val context = rememberAppContext()
-    val pickImage = rememberSystemImagePicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_image))
-        attachments.add(name)
-        appendMarkdown("![$name]($uri)")
-    }
-    val pickAttachment = rememberSystemDocumentPicker { uri ->
-        val name = queryDisplayName(context, uri, context.getString(R.string.composer_picked_attachment))
-        attachments.add(name)
-        appendMarkdown("[$name]($uri)")
-    }
+    val (pickImage, pickAttachment) = rememberAttachmentPickers(files, attachments, insertMarkdown)
 
     SubNavigation { page, open, back ->
-        if (page == "revisions") {
+        if (page == "revisions" && revisionPostId != null) {
             TopicRevisionScreen(
-                revisions = revisions,
+                postId = revisionPostId,
                 currentBody = bodyInput.draftText,
                 onBack = back,
                 onRestore = { restored ->
@@ -687,11 +591,10 @@ internal fun EditPostContent(
             pageTitle = stringResource(R.string.composer_edit_post),
             onBack = exit,
             onConfirm = {
-                save(bodyInput.draftText)
-                Toast.makeText(context, context.getString(R.string.composer_post_updated), Toast.LENGTH_SHORT).show()
-                onBack()
+                save(bodyInput.draftText, files.toList())
             },
             confirmLabel = stringResource(R.string.composer_save),
+            confirmIcon = Icons.Rounded.Save,
             confirmEnabled = bodyInput.draftText.isNotBlank(),
         ) { spec ->
             item {
@@ -729,9 +632,9 @@ internal fun EditPostContent(
                 onOpenFormat = { showFormatDialog = true },
                 onOpenImage = pickImage,
                 onOpenAttachment = pickAttachment,
-                attachmentLabel = if (attachments.isEmpty()) context.getString(R.string.composer_add_attachment) else context.getString(R.string.composer_inserted_files, attachments.size, attachments.joinToString(context.getString(R.string.composer_post_type_join))),
+                attachmentLabel = context.attachmentLabel(attachments),
             )
-            item {
+            if (revisionPostId != null) item {
                 SettingsJumpPageWidget(
                     spec = spec,
                     icon = Icons.Rounded.History,
@@ -742,17 +645,7 @@ internal fun EditPostContent(
         }
     }
 
-    if (showFormatDialog) {
-        MarkdownFormatDialog(
-            visible = true,
-            onDismiss = { showFormatDialog = false },
-            onInsert = { snippet ->
-                showFormatDialog = false
-                appendMarkdown(snippet)
-            },
-        )
-    }
-
+    MarkdownFormatDialog(showFormatDialog, onDismiss = { showFormatDialog = false }, onInsert = insertMarkdown)
 }
 
 @Composable

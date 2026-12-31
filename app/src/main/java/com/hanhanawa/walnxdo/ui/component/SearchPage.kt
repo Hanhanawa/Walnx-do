@@ -36,27 +36,29 @@ import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.ui.state.SearchHistoryState
 
 @Composable
-fun SearchPage(
+internal fun SearchPage(
     title: String,
-    history: List<String>,
+    history: SearchHistoryState? = null,
     initialQuery: String,
     onBack: () -> Unit,
     onSearch: (String) -> Unit,
-    onRemoveHistory: (String) -> Unit,
     showEdgeButton: Boolean = true,
+    allowEmptyQuery: Boolean = false,
 ) {
     val listState = rememberTransformingLazyColumnState()
     val query = rememberSaveable(initialQuery, saver = TextFieldState.Saver) { TextFieldState(initialQuery) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     fun submit(value: String) {
-        if (value.isBlank()) return
+        if (!allowEmptyQuery && value.isBlank()) return
         keyboard?.hide()
         focusManager.clearFocus()
         val submitted = value.trim()
         query.setTextAndPlaceCursorAtEnd(submitted)
+        history?.record(submitted)
         onSearch(submitted)
     }
     Box(Modifier.imePadding()) {
@@ -81,7 +83,11 @@ fun SearchPage(
                                 }
                             },
                         )
-                        FilledTonalIconButton(onClick = { submit(query.text.toString()) }, enabled = query.text.isNotBlank(), modifier = Modifier.size(ButtonDefaults.Height)) {
+                        FilledTonalIconButton(
+                            onClick = { submit(query.text.toString()) },
+                            enabled = allowEmptyQuery || query.text.isNotBlank(),
+                            modifier = Modifier.size(ButtonDefaults.Height),
+                        ) {
                             Icon(Icons.Rounded.Search, contentDescription = title)
                         }
                     }
@@ -93,7 +99,7 @@ fun SearchPage(
                     title = stringResource(R.string.wear_search_history),
                 )
             }
-            if (history.isEmpty()) {
+            if (history?.entries.isNullOrEmpty()) {
                 item {
                     EmptyState(
                         transformationSpec = spec,
@@ -102,7 +108,7 @@ fun SearchPage(
                     )
                 }
             }
-            history.forEach { previous ->
+            history?.entries?.forEach { previous ->
                 item(key = previous) {
                     ModuleSwipeActions(
                         spec,
@@ -111,7 +117,7 @@ fun SearchPage(
                         primary = IconAction(
                             icon = Icons.Rounded.Delete,
                             label = stringResource(R.string.delete),
-                            onClick = { onRemoveHistory(previous) },
+                            onClick = { history.remove(previous) },
                             destructive = true,
                         ),
                     ) {

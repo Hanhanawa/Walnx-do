@@ -1,5 +1,7 @@
 package com.hanhanawa.walnxdo.ui.screen.search
 
+import com.hanhanawa.walnxdo.ui.component.showLoadFailure
+import com.hanhanawa.walnxdo.ui.state.LocalForumActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
@@ -7,9 +9,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,12 +18,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import com.hanhanawa.walnxdo.R
-import com.hanhanawa.walnxdo.model.ForumUser
-import com.hanhanawa.walnxdo.model.TopicPost
+import com.hanhanawa.walnxdo.model.ForumEntry
+import com.hanhanawa.walnxdo.ui.state.TopicPostView
 import com.hanhanawa.walnxdo.model.TopicSummary
-import com.hanhanawa.walnxdo.model.homeTopics
+import com.hanhanawa.walnxdo.ui.state.isVisible
 import com.hanhanawa.walnxdo.model.plainText
-import com.hanhanawa.walnxdo.model.rememberTopicPostView
+import com.hanhanawa.walnxdo.ui.state.visibleEntries
 import com.hanhanawa.walnxdo.ui.component.ActionMenu
 import com.hanhanawa.walnxdo.ui.component.DialogAction
 import com.hanhanawa.walnxdo.ui.component.EmptyState
@@ -33,14 +34,15 @@ import com.hanhanawa.walnxdo.ui.component.SearchPage
 import com.hanhanawa.walnxdo.ui.component.TopicLongPressDialog
 import com.hanhanawa.walnxdo.ui.component.TopicSummaryBar
 import com.hanhanawa.walnxdo.ui.component.UserFeedChip
+import com.hanhanawa.walnxdo.ui.component.pageRetry
 import com.hanhanawa.walnxdo.ui.state.AppPreferences
+import com.hanhanawa.walnxdo.ui.state.ForumRequest
 import com.hanhanawa.walnxdo.ui.state.LocalForumStore
+import com.hanhanawa.walnxdo.ui.state.SearchHistoryState
 
 @Composable
-fun SearchScreen(
-    history: List<String>,
-    onRemoveHistory: (String) -> Unit,
-    onRecordHistory: (String) -> Unit,
+internal fun SearchScreen(
+    history: SearchHistoryState,
     onBack: () -> Unit,
     onOpenResults: (String) -> Unit,
 ) {
@@ -49,36 +51,30 @@ fun SearchScreen(
         history = history,
         initialQuery = "",
         onBack = onBack,
-        onSearch = { value ->
-            onRecordHistory(value)
-            onOpenResults(value)
-        },
-        onRemoveHistory = onRemoveHistory,
+        onSearch = onOpenResults,
     )
 }
 
 @Composable
-fun SearchResultsScreen(
+internal fun SearchResultsScreen(
     query: String,
+    request: ForumRequest,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenTopic: (Long) -> Unit,
     onOpenTopicPost: (Long, Long) -> Unit,
     onOpenUser: (String) -> Unit = {},
-    localReplies: Map<Long, List<TopicPost>> = emptyMap(),
 ) {
+    val writer = LocalForumActions.current
     var selectedUser by remember(query) { mutableStateOf<String?>(null) }
-    var refresh by remember(query) { mutableIntStateOf(0) }
     val listState = rememberTransformingLazyColumnState()
-    LaunchedEffect(refresh) { if (refresh > 0) listState.scrollToItem(0) }
     var longPressedTopic by remember { mutableStateOf<TopicSummary?>(null) }
 
     val keyword = query.trim()
-    val visibleTopics = remember { homeTopics() }.filterNot { topic ->
-        topic.id in LocalForumStore.deletedTopics ||
-            AppPreferences.isTopicFiltered(topic.title, topic.author, topic.excerpt)
-    }
-    val topicResults = remember(keyword, visibleTopics, refresh) {
+    val remote = LocalForumStore.searches[keyword]
+    val matches by remember(remote) { derivedStateOf { remote?.entries.orEmpty().visibleEntries() } }
+    val visibleTopics by remember { derivedStateOf { LocalForumStore.topics.filter(TopicSummary::isVisible) } }
+    val localTopics = remember(keyword, visibleTopics) {
         if (keyword.isEmpty()) emptyList() else visibleTopics.filter { topic ->
             topic.title.contains(keyword, true) ||
                 topic.excerpt.contains(keyword, true) ||
@@ -86,45 +82,60 @@ fun SearchResultsScreen(
                 topic.author.contains(keyword, true)
         }
     }
-    val postResults = if (keyword.isEmpty()) emptyList() else visibleTopics.flatMap { topic ->
-        val view = rememberTopicPostView(topic.id, localReplies[topic.id].orEmpty()) ?: return@flatMap emptyList()
-        // Filter hidden posts before taking the first two matches.
-        remember(keyword, topic, view, refresh) {
-            view.replies.asSequence()
-                .filter { it.author.contains(keyword, true) || it.plainText().contains(keyword, true) }
-                .take(2)
-                .map { SearchResult(topic, it) }
-                .toList()
+    val localPosts by remember(keyword) {
+        derivedStateOf {
+            if (keyword.isEmpty()) return@derivedStateOf emptyList()
+            visibleTopics.flatMap { topic ->
+                val detail = LocalForumStore.topicDetails[topic.id] ?: return@flatMap emptyList()
+                val view = TopicPostView(detail)
+                view.replies.asSequence()
+                    .filter { it.author.contains(keyword, true) || it.plainText().contains(keyword, true) }
+                    .take(2)
+                    .map { ForumEntry(topic, it) }
+                    .toList()
+            }
         }
     }
-    val users = LocalForumStore.users.toList()
-    val userResults: List<ForumUser> = remember(keyword, users, refresh) {
+    val topicResults = remember(matches, localTopics) {
+        (matches.filter { it.post.floor == 1 }.map { it.topic } + localTopics).distinctBy { it.id }
+    }
+    val postResults = remember(matches, localPosts) {
+        (matches.filter { it.post.floor != 1 } + localPosts).distinctBy { it.post.id }
+    }
+    val users = LocalForumStore.users
+    val userResults = remember(keyword, users, remote) {
+        val remoteNames = remote?.users.orEmpty().map { it.username }.toSet()
         if (keyword.isEmpty()) emptyList() else users.filter { user ->
-            user.username.contains(keyword, true) ||
+            user.username in remoteNames || user.username.contains(keyword, true) ||
                 user.displayName.contains(keyword, true) ||
                 user.title.contains(keyword, true) ||
                 user.bio.contains(keyword, true)
         }
-    }.filterNot { AppPreferences.blockUsersEnabled && AppPreferences.isBlockedUser(it.username) }
+    }.filterNot { AppPreferences.isAuthorFiltered(it.username) }
     val hasAny = topicResults.isNotEmpty() || postResults.isNotEmpty() || userResults.isNotEmpty()
 
+    if (request.showLoadFailure(onBack, hasAny)) return
     OperationList(
         menuKey = "search-results",
         pageTitle = stringResource(R.string.search_results_for, keyword),
+        isLoading = request.pageLoading(hasAny),
+        isRefreshing = request.refreshing,
+        onEndReached = request.onNextPage,
         listState = listState,
         onBack = onBack,
         actions = listOf(
             IconAction(Icons.Rounded.Search, stringResource(R.string.search_edit_terms), onEdit),
-            IconAction(Icons.Rounded.Refresh, stringResource(R.string.search_again)) { refresh++ },
+            IconAction(Icons.Rounded.Refresh, stringResource(R.string.search_again), request::refresh),
         ),
     ) { spec ->
-        if (!hasAny) {
+        if (!hasAny && request.showEmpty) {
             item { EmptyState(spec, Icons.Rounded.SearchOff, stringResource(R.string.search_no_results), stringResource(R.string.search_edit_hint)) }
         }
         items(topicResults, key = { "search-topic-${it.id}" }) { topic ->
             TopicSummaryBar(
                 topic = topic,
                 transformationSpec = spec,
+                showCategory = keyword.isEmpty(),
                 onClick = { onOpenTopic(topic.id) },
                 onLongClick = { longPressedTopic = topic },
             )
@@ -143,11 +154,12 @@ fun SearchResultsScreen(
                 transformationSpec = spec,
                 username = user.username,
                 displayName = user.displayName,
-                description = "@${user.username} · ${user.title} · ${stringResource(R.string.user_trust_level, user.trustLevel)}",
+                description = listOf("@${user.username}", user.title).filter { it.isNotBlank() }.joinToString(" · "),
                 onClick = { onOpenUser(user.username) },
-                onLongClick = if (user.isCurrentUser) null else ({ selectedUser = user.username }),
+                onLongClick = if (!writer.writable || user.isCurrentUser) null else ({ selectedUser = user.username }),
             )
         }
+        pageRetry(spec, request)
     }
     selectedUser?.let { username ->
         val following = LocalForumStore.followingUsers[username] == true
@@ -159,7 +171,7 @@ fun SearchResultsScreen(
                 DialogAction(
                     icon = if (following) Icons.Rounded.PersonRemove else Icons.Rounded.PersonAdd,
                     label = stringResource(if (following) R.string.user_unfollow else R.string.profile_follow),
-                ) { LocalForumStore.followingUsers[username] = !following },
+                ) { writer.follow(username, !following) },
             ),
         )
     }
@@ -171,8 +183,3 @@ fun SearchResultsScreen(
     }
 
 }
-
-private data class SearchResult(
-    val topic: TopicSummary,
-    val post: TopicPost,
-)
