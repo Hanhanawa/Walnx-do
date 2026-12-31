@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#F0F0F3</color>
-    <color name="ic_launcher_top">#1C1C1E</color>
-    <color name="ic_launcher_bottom">#FFB003</color>
+    <color name="ic_launcher_background">#1C1C1E</color>
     <array name="wear_theme_swatches">
         <item>#FF9FCAFF</item>
         <item>#FFBEC2FF</item>

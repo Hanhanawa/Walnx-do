@@ -8,9 +8,6 @@
         android:fillColor="@color/ic_launcher_background"
         android:pathData="M36,0a36,36 0,1 0,0 72a36,36 0,1 0,0 -72Z" />
     <path
-        android:fillColor="@color/ic_launcher_top"
-        android:pathData="@string/ic_launcher_top_path" />
-    <path
-        android:fillColor="@color/ic_launcher_bottom"
-        android:pathData="@string/ic_launcher_bottom_path" />
+        android:fillColor="@android:color/white"
+        android:pathData="@string/ic_launcher_monochrome_path" />
 </vector>

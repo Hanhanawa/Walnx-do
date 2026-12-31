@@ -7,9 +7,6 @@
     <group android:translateX="18" android:translateY="18">
         <path
             android:fillColor="@android:color/white"
-            android:pathData="@string/ic_launcher_top_path" />
-        <path
-            android:fillColor="@android:color/white"
-            android:pathData="@string/ic_launcher_bottom_path" />
+            android:pathData="@string/ic_launcher_monochrome_path" />
     </group>
 </vector>
