@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -100,11 +101,19 @@ internal fun DocumentText(
         }
     }.value
     val parts = if (parsed.none { it is InlinePart.Image || it is InlinePart.Spoiler }) parsed else parsed.map { part ->
-        if (part is InlinePart.Spoiler) {
-            val request = renderer.disclosureRequest(part.element)
-            LaunchedEffect(request) { if (request != null) renderer.revealedSpoilers[part.element] = true }
+        when (part) {
+            is InlinePart.Spoiler -> key(part.element) {
+                val request = renderer.disclosureRequest(part.element)
+                LaunchedEffect(request) { if (request != null) renderer.revealedSpoilers[part.element] = true }
+                part
+            }
+            is InlinePart.Image -> if (part.element.isDocumentEmoji()) {
+                key(part.element) { inlineEmoji(part, renderer, style) }
+            } else {
+                part
+            }
+            else -> part
         }
-        if (part is InlinePart.Image && part.element.isDocumentEmoji()) inlineEmoji(part, renderer, style) else part
     }
     val imageParts = parts.filterIsInstance<InlinePart.Image>()
     val onlyImages = imageParts.isNotEmpty() && parts.all { part ->
@@ -145,7 +154,9 @@ internal fun DocumentText(
             val blockActions = LocalDocumentBlockActions.current
             for ((index, part) in parts.withIndex()) {
                 if (part !is InlinePart.Image) continue
-                val image = rememberDocumentImage(part.element, renderer.baseUrl, renderer.imageSelections, maxWidth, documentWidth, style.color)
+                val image = key(part.element) {
+                    rememberDocumentImage(part.element, renderer.baseUrl, renderer.imageSelections, maxWidth, documentWidth, style.color)
+                }
                 objects[index] = remember(part, renderer, image, density, blockActions) {
                     val img = if (part.element.normalName() == "picture") part.element.selectFirst("img") else part.element
                     val vertical = when (img?.attr("align")) {

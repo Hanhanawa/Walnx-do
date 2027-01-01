@@ -87,6 +87,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
+import com.hanhanawa.walnxdo.ui.component.LocalAvatarFetchEnabled
 import com.hanhanawa.walnxdo.ui.component.AwaitPageResource
 import com.hanhanawa.walnxdo.ui.component.HorizontalDivider
 import com.hanhanawa.walnxdo.model.DocumentFormat
@@ -664,8 +665,13 @@ private fun DocumentQuoteTitle(title: Element, renderer: DocumentRenderer, style
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (avatar != null) {
-            val image = rememberDocumentImage(avatar, renderer.baseUrl, renderer.imageSelections, 16.dp, inlineIcon = true)
-            image.Content(Modifier.size(16.dp).clip(CircleShape))
+            val prefs = LocalDocumentPreferences.current
+            CompositionLocalProvider(
+                LocalDocumentPreferences provides prefs.copy(loadPostImages = prefs.loadPostImages && LocalAvatarFetchEnabled.current),
+            ) {
+                val image = rememberDocumentImage(avatar, renderer.baseUrl, renderer.imageSelections, 16.dp, inlineIcon = true)
+                image.Content(Modifier.size(16.dp).clip(CircleShape))
+            }
         }
         Column(Modifier.weight(1f)) {
             DocumentText(label, renderer, style.copy(color = renderer.palette.link, fontWeight = FontWeight.SemiBold))

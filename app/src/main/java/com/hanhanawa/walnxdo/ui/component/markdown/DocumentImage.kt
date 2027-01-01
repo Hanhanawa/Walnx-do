@@ -62,6 +62,7 @@ import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.data.decodeStaticImage
 import com.hanhanawa.walnxdo.data.forum.ImagePayload
 import com.hanhanawa.walnxdo.data.forum.MAX_IMAGE_BYTES
+import com.hanhanawa.walnxdo.data.forum.isForumImage
 import com.hanhanawa.walnxdo.data.forum.loadPostImage
 import com.hanhanawa.walnxdo.data.imageBounds
 import com.hanhanawa.walnxdo.model.imageLabel
@@ -143,7 +144,10 @@ internal class DocumentImage internal constructor(
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    frame is DocumentImageFrame.Animated -> DrawableImage(frame.drawable)
+                    frame is DocumentImageFrame.Animated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                        val drawable = remember(frame) { frame.acquire() }
+                        if (drawable != null) DrawableImage(drawable)
+                    }
                     frame is DocumentImageFrame.StaticDrawable -> DrawableImage(frame.drawable)
                     loading -> ImagePlaceholder()
                     alt.isNotBlank() -> AutoMarqueeText(
@@ -665,7 +669,7 @@ private fun resolveHttpImage(normalized: String, base: HttpUrl?): HttpUrl? {
     }
     if (uri.isOpaque || uri.rawUserInfo != null || ((uri.isAbsolute || uri.rawAuthority != null) && uri.host == null)) return null
     val resolved = (base?.resolve(normalized) ?: normalized.toHttpUrlOrNull()) ?: return null
-    if (resolved.encodedUsername.isNotEmpty() || resolved.encodedPassword.isNotEmpty()) return null
+    if (!resolved.isForumImage()) return null
     return if (resolved.fragment == null) resolved else resolved.newBuilder().fragment(null).build()
 }
 
@@ -685,10 +689,31 @@ internal sealed interface DocumentImageFrame {
     }
 
     class Animated(
-        val drawable: Drawable,
+        initial: Drawable,
+        private val bytes: ByteArray,
+        private val mimeType: String,
         override val width: Int,
         override val height: Int,
-    ) : DocumentImageFrame
+    ) : DocumentImageFrame {
+        private var cached: Drawable? = initial
+
+        @RequiresApi(Build.VERSION_CODES.P)
+        fun acquire(): Drawable? {
+            synchronized(this) {
+                cached?.let {
+                    cached = null
+                    return it
+                }
+            }
+            return try {
+                decodeAnimationDrawable(bytes, mimeType)?.drawable as? AnimatedImageDrawable
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            }
+        }
+    }
 
     class StaticDrawable(
         val drawable: Drawable,
@@ -799,8 +824,10 @@ private suspend fun Context.decodeDocumentRaster(bytes: ByteArray, expectedMime:
     return DocumentImageFrame.Raster(bitmap, width, height)
 }
 
+private class DecodedAnimation(val drawable: Drawable, val width: Int, val height: Int)
+
 @RequiresApi(Build.VERSION_CODES.P)
-private fun decodeAnimationContainer(bytes: ByteArray, expectedMime: String): DocumentImageFrame? {
+private fun decodeAnimationDrawable(bytes: ByteArray, expectedMime: String): DecodedAnimation? {
     var width = 0
     var height = 0
     val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
@@ -818,9 +845,15 @@ private fun decodeAnimationContainer(bytes: ByteArray, expectedMime: String): Do
             decoder.setTargetSize((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
         }
     }
-    return when (drawable) {
-        is BitmapDrawable -> DocumentImageFrame.Raster(drawable.bitmap, width, height)
-        is AnimatedImageDrawable -> DocumentImageFrame.Animated(drawable, width, height)
+    return DecodedAnimation(drawable, width, height)
+}
+
+@RequiresApi(Build.VERSION_CODES.P)
+private fun decodeAnimationContainer(bytes: ByteArray, expectedMime: String): DocumentImageFrame? {
+    val decoded = decodeAnimationDrawable(bytes, expectedMime) ?: return null
+    return when (val drawable = decoded.drawable) {
+        is BitmapDrawable -> DocumentImageFrame.Raster(drawable.bitmap, decoded.width, decoded.height)
+        is AnimatedImageDrawable -> DocumentImageFrame.Animated(drawable, bytes, expectedMime, decoded.width, decoded.height)
         else -> null
     }
 }
