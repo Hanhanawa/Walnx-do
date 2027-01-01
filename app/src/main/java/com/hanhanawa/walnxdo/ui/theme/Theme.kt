@@ -18,6 +18,7 @@ import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.Typography
+import androidx.wear.compose.material3.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.dynamiccolor.DynamicScheme
 import com.materialkolor.dynamiccolor.Variant
@@ -38,9 +39,18 @@ data class ThemeSettings(
 val DefaultSeedColor: Int = 0xFF9FCAFF.toInt()
 
 // Adapted from BakaSU Wear Theme.kt (Hanhan_awa, 2026/10/1).
-internal fun Context.themePrimaryColor(): Int = TypedValue().let {
-    theme.resolveAttribute(android.R.attr.colorPrimary, it, true)
-    it.data
+internal fun Context.themePrimaryColor(): Int {
+    val value = TypedValue()
+    if (!theme.resolveAttribute(android.R.attr.colorPrimary, value, true)) return DefaultSeedColor
+    return when {
+        value.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT -> value.data
+        value.resourceId != 0 -> try {
+            getColor(value.resourceId)
+        } catch (_: android.content.res.Resources.NotFoundException) {
+            DefaultSeedColor
+        }
+        else -> DefaultSeedColor
+    }
 }
 
 @Composable
@@ -96,15 +106,28 @@ fun WalnxDoTheme(
     settings: ThemeSettings,
     content: @Composable () -> Unit,
 ) {
+    val system = if (settings.dynamicColor) dynamicColorScheme(LocalContext.current) else null
     val seed = themeSeedColor(settings)
     val style = settings.compatiblePaletteStyle
     val spec = settings.colorSpec
-    val colors = remember(seed, style, spec) {
-        style.createScheme(Hct.fromInt(seed), true, 0.0, spec, DynamicScheme.Platform.WATCH).themeColors()
+    val highContrast = settings.highContrast
+    val colors = remember(system, settings.dynamicColor, seed, style, spec, highContrast) {
+        val standard = style == PaletteStyle.TonalSpot && spec == ColorSpec.SpecVersion.SPEC_2021
+        val palette = when {
+            settings.dynamicColor && standard && system != null -> system.copy(background = Color.Black)
+            else -> style.createScheme(
+                Hct.fromInt(seed),
+                true,
+                if (highContrast) 1.0 else 0.0,
+                spec,
+                DynamicScheme.Platform.WATCH,
+            ).themeColors()
+        }
+        if (highContrast) palette.copy(onSurfaceVariant = palette.onSurface, outlineVariant = palette.outline) else palette
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = managerTypography(settings.highContrast),
+        typography = managerTypography(highContrast),
         motionScheme = MotionScheme.expressive(),
     ) {
         // Foundation 1.13.1 can detach an overscroll delegate twice when recycling rows.

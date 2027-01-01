@@ -37,6 +37,7 @@ import androidx.wear.compose.foundation.LocalReduceMotion
 import com.hanhanawa.walnxdo.data.forumNotificationOwner
 import com.hanhanawa.walnxdo.data.forum.ForumRepository
 import com.hanhanawa.walnxdo.data.forum.ForumResult
+import com.hanhanawa.walnxdo.data.login.BrowserCallbackActivity
 import com.hanhanawa.walnxdo.data.login.ForumSessionStore
 import com.hanhanawa.walnxdo.data.reactions.loadReactionImages
 import com.hanhanawa.walnxdo.model.ComposerLimits
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        BrowserCallbackActivity.resetIfIdle(applicationContext)
         AppPreferences.initialize(applicationContext)
         if (savedInstanceState == null) notificationOwner = intent.forumNotificationOwner()
         val motion = AppMotionScale()
@@ -179,30 +181,31 @@ class MainActivity : ComponentActivity() {
                 val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 window.setFlags(if (keepScreenOn) keepOn else 0, keepOn)
             }
-            WalnxDoTheme(settings = themeSettings) {
-                CompositionLocalProvider(
-                    LocalReactionImages provides startup.reactionImages,
-                    LocalReactionSources provides startup.reactionSources,
-                    LocalEmojiCatalogRevision provides startup.emojiCatalogRevision,
-                    LocalComposerLimits provides startup.limits,
-                    LocalContext provides appContext,
-                    LocalConfiguration provides appliedConfiguration,
-                    LocalDensity provides appliedDensity,
-                    LocalReduceMotion provides reduceMotion,
-                    LocalTimeOptions provides TimeOptions(AppPreferences.timeDisplay, AppPreferences.immersiveTime),
-                ) {
-                    StartupHost(
-                        onboarding = !AppPreferences.onboardingCompleted,
-                        ready = { !forum.initializing && !forum.site.loading && !forum.feed.pageLoading(LocalForumStore.topics.isNotEmpty()) },
-                    ) { entrance ->
-                        WalnxDoNavigation(
-                            forum = forum,
-                            themeSettings = themeSettings,
-                            welcomeEntrance = entrance,
-                            notificationOwner = notificationOwner,
-                            onNotificationHandled = { notificationOwner = null },
-                            onThemeSettingsChanged = AppPreferences::changeTheme,
-                        )
+            CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
+                WalnxDoTheme(settings = themeSettings) {
+                    CompositionLocalProvider(
+                        LocalReactionImages provides startup.reactionImages,
+                        LocalReactionSources provides startup.reactionSources,
+                        LocalEmojiCatalogRevision provides startup.emojiCatalogRevision,
+                        LocalComposerLimits provides startup.limits,
+                        LocalContext provides appContext,
+                        LocalConfiguration provides appliedConfiguration,
+                        LocalDensity provides appliedDensity,
+                        LocalTimeOptions provides TimeOptions(AppPreferences.timeDisplay, AppPreferences.immersiveTime),
+                    ) {
+                        StartupHost(
+                            onboarding = !AppPreferences.onboardingCompleted,
+                            ready = { !forum.initializing && !forum.site.loading && !forum.feed.pageLoading(LocalForumStore.topics.isNotEmpty()) },
+                        ) { entrance ->
+                            WalnxDoNavigation(
+                                forum = forum,
+                                themeSettings = themeSettings,
+                                welcomeEntrance = entrance,
+                                notificationOwner = notificationOwner,
+                                onNotificationHandled = { notificationOwner = null },
+                                onThemeSettingsChanged = AppPreferences::changeTheme,
+                            )
+                        }
                     }
                 }
             }

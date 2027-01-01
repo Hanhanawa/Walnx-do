@@ -5,7 +5,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -63,6 +62,7 @@ import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.SectionHeader
 import com.hanhanawa.walnxdo.ui.component.SliderCard
+import com.hanhanawa.walnxdo.ui.component.currentViewportSize
 import com.hanhanawa.walnxdo.ui.component.settings.ChoicePage
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsSwitchWidget
@@ -107,7 +107,7 @@ fun ThemeSettingsScreen(
     val manualColorExpansion = colorExpansion(settings.dynamicColor)
     val hex = themeSeedColor(settings).toHex()
     Box(Modifier.fillMaxSize()) {
-        val columns = 3
+        val columns = if (currentViewportSize().width >= 225.dp) 4 else 3
         ScreenList(pageTitle = stringResource(R.string.theme_settings_title), onBack = onBack, itemSpacing = 0.dp) { spec ->
             item {
                 ColorPageItem(spec) { itemSpec ->
@@ -193,7 +193,7 @@ fun ThemeSettingsScreen(
 private fun colorExpansion(useDynamicColor: Boolean, reduceMotion: Boolean = LocalReduceMotion.current): Float {
     val expansion by animateFloatAsState(
         targetValue = if (useDynamicColor) 0f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(240),
+        animationSpec = if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
     )
     return expansion
 }
