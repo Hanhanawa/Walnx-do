@@ -58,12 +58,17 @@ internal class UpdateDownloadService : Service() {
     companion object {
         private const val channel = "app_updates"
         private const val notificationId = 1
+        private const val maxUpdateBytes = 128L * 1024 * 1024
         private val current = MutableStateFlow<UpdateDownload?>(null)
         val task = current.asStateFlow()
 
         fun start(context: Context, update: AppUpdate) {
-            if (current.value?.active == true) return
-            val task = UpdateDownload(update)
+            val next = UpdateDownload(update)
+            while (true) {
+                val existing = current.value
+                if (existing?.active == true) return
+                if (current.compareAndSet(existing, next)) break
+            }
             val intent = Intent(context, UpdateDownloadService::class.java)
             val component = try {
                 when {
@@ -75,7 +80,9 @@ internal class UpdateDownloadService : Service() {
             } catch (_: SecurityException) {
                 null
             }
-            current.value = if (component == null) task.copy(failure = R.string.update_download_failed) else task
+            if (component == null) {
+                current.compareAndSet(next, next.copy(failure = R.string.update_download_failed))
+            }
         }
     }
 
@@ -90,20 +97,36 @@ internal class UpdateDownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val download = current.value?.takeIf { it.active } ?: run {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notifications.createNotificationChannel(
                 NotificationChannel(channel, getString(R.string.settings_update), NotificationManager.IMPORTANCE_LOW),
             )
+        }
+        val download = current.value?.takeIf { it.active } ?: run {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val placeholder = NotificationCompat.Builder(this, channel)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(getString(R.string.settings_update))
+                    .build()
+                try {
+                    startForeground(notificationId, placeholder)
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (_: IllegalStateException) {
+                } catch (_: SecurityException) {
+                }
+            }
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         notifications.cancel(notificationId + 1)
         val progress = notification(download).build()
         try {
             startForeground(notificationId, progress)
         } catch (_: IllegalStateException) {
+            current.value = download.copy(failure = R.string.update_download_failed)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        } catch (_: SecurityException) {
             current.value = download.copy(failure = R.string.update_download_failed)
             stopSelf(startId)
             return START_NOT_STICKY
@@ -165,6 +188,7 @@ internal class UpdateDownloadService : Service() {
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 val total = response.body.contentLength()
+                if (total > maxUpdateBytes) throw IOException("Update exceeds size limit")
                 current.value = task.copy(total = total)
                 var copied = 0L
                 var reported = 0L
@@ -176,6 +200,7 @@ internal class UpdateDownloadService : Service() {
                         val count = super.read(buffer, offset, length)
                         if (count <= 0) return count
                         copied += count
+                        if (copied > maxUpdateBytes) throw IOException("Update exceeds size limit")
                         if (copied - reported < 64 * 1024) return count
                         reported = copied
                         val progress = task.copy(downloaded = copied, total = total)
@@ -195,7 +220,18 @@ internal class UpdateDownloadService : Service() {
                     if (it is ZipInputStream && it.nextEntry?.name != update.fileName) {
                         return task.copy(failure = R.string.update_invalid)
                     }
-                    target.outputStream().buffered().use(it::copyTo)
+                    target.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var extracted = 0L
+                        while (true) {
+                            context.ensureActive()
+                            val count = it.read(buffer)
+                            if (count < 0) break
+                            extracted += count
+                            if (extracted > maxUpdateBytes) throw IOException("Extracted APK exceeds size limit")
+                            output.write(buffer, 0, count)
+                        }
+                    }
                 }
                 context.ensureActive()
                 val size = target.length()
