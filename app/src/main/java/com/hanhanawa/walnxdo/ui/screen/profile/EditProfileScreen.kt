@@ -24,6 +24,7 @@ import com.hanhanawa.walnxdo.ui.component.Badge
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.WearAvatar
 import com.hanhanawa.walnxdo.ui.component.rememberAppContext
+import com.hanhanawa.walnxdo.ui.component.rememberEditorBack
 import com.hanhanawa.walnxdo.ui.component.rememberSystemImagePicker
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsJumpPageWidget
 import com.hanhanawa.walnxdo.ui.component.settings.SettingsTextFieldWidget
@@ -45,40 +46,46 @@ internal fun EditProfileScreen(
     val context = rememberAppContext()
     val writer = LocalForumActions.current
     val links = LocalWebLinks.current
-    var editDisplayName by rememberSaveable(user.username, effectiveDisplayName) { mutableStateOf(effectiveDisplayName) }
-    var editBio by rememberSaveable(user.username, sourceBio) { mutableStateOf(sourceBio) }
-    var editLocation by rememberSaveable(user.username, effectiveLocation) { mutableStateOf(effectiveLocation) }
-    var editWebsite by rememberSaveable(user.username, effectiveWebsite) { mutableStateOf(effectiveWebsite) }
+    var editDisplayName by rememberSaveable(user.username) { mutableStateOf(effectiveDisplayName) }
+    var editBio by rememberSaveable(user.username) { mutableStateOf(sourceBio) }
+    var editLocation by rememberSaveable(user.username) { mutableStateOf(effectiveLocation) }
+    var editWebsite by rememberSaveable(user.username) { mutableStateOf(effectiveWebsite) }
     var avatar by remember(user.username) { mutableStateOf<PickedAttachment?>(null) }
-    var editAvatarImage by remember(user.username, avatarImageKey) { mutableStateOf(avatarImageKey.orEmpty()) }
+    var editAvatarImage by remember(user.username) { mutableStateOf(avatarImageKey.orEmpty()) }
     val pickAvatar = rememberSystemImagePicker { uri ->
         avatar = PickedAttachment(context, uri, queryDisplayName(context, uri, context.getString(R.string.profile_avatar)))
         editAvatarImage = uri.toString()
     }
+    val changes = buildMap {
+        if (editDisplayName.trim() != effectiveDisplayName.trim()) put("name", editDisplayName.trim())
+        if (editBio.trim() != sourceBio.trim()) put("bio_raw", editBio.trim())
+        if (editLocation.trim() != effectiveLocation.trim()) put("location", editLocation.trim())
+        if (editWebsite.trim() != effectiveWebsite.trim()) put("website", editWebsite.trim())
+    }
+    val dirty = changes.isNotEmpty() || avatar != null
     val saveProfile = {
-        val changes = buildMap {
-            if (editDisplayName != effectiveDisplayName) put("name", editDisplayName.trim())
-            if (editBio != sourceBio) put("bio_raw", editBio.trim())
-            if (editLocation != effectiveLocation) put("location", editLocation.trim())
-            if (editWebsite != effectiveWebsite) put("website", editWebsite.trim())
-        }
-        writer.profile(changes, avatar) {
-            LocalForumStore.profileOverrides[user.username] = LocalProfileOverride(
-                displayName = editDisplayName.trim(),
-                bio = editBio.trim(),
-                title = effectiveTitle,
-                location = editLocation.trim(),
-                website = editWebsite.trim(),
-            )
-            if (avatar != null) LocalForumStore.profileAvatarImages[user.username] = editAvatarImage
-            back()
+        if (dirty && !writer.sending) {
+            writer.profile(changes, avatar) {
+                val previousBio = LocalForumStore.profileOverrides[user.username]?.bio.orEmpty()
+                LocalForumStore.profileOverrides[user.username] = LocalProfileOverride(
+                    displayName = editDisplayName.trim(),
+                    bio = if ("bio_raw" in changes) editBio.trim() else previousBio,
+                    title = effectiveTitle,
+                    location = editLocation.trim(),
+                    website = editWebsite.trim(),
+                )
+                if (avatar != null) LocalForumStore.profileAvatarImages[user.username] = editAvatarImage
+                back()
+            }
         }
     }
+    val exit = rememberEditorBack(preview = false, dirty = dirty, onEdit = {}, onExit = back)
     ScreenList(
         pageTitle = context.getString(R.string.profile_edit_title),
-        onBack = back,
+        onBack = exit,
         onConfirm = saveProfile,
         confirmLabel = context.getString(R.string.composer_save),
+        confirmEnabled = dirty && !writer.sending,
     ) { spec ->
         item(key = "edit-profile-avatar") {
             SettingsJumpPageWidget(

@@ -41,7 +41,7 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.model.TopicSummary
-import com.hanhanawa.walnxdo.ui.state.rememberTopicPostView
+import com.hanhanawa.walnxdo.ui.state.TopicPostView
 import com.hanhanawa.walnxdo.ui.state.isVisible
 import com.hanhanawa.walnxdo.ui.state.visibleEntries
 import com.hanhanawa.walnxdo.ui.component.ActionMenu
@@ -53,6 +53,7 @@ import com.hanhanawa.walnxdo.ui.component.IconAction
 import com.hanhanawa.walnxdo.ui.component.ModuleSwipeActions
 import com.hanhanawa.walnxdo.ui.component.OperationList
 import com.hanhanawa.walnxdo.ui.component.FeedChip
+import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.postMetadataStyle
 import com.hanhanawa.walnxdo.ui.component.SearchPage
 import com.hanhanawa.walnxdo.ui.component.PostExcerpt
@@ -207,8 +208,7 @@ internal fun PersonalContentScreen(
         val local = LocalForumStore.topicDetails.values.flatMap { detail ->
             if (detail.isPrivateMessage) return@flatMap emptyList()
             val topic = LocalForumStore.knownTopics[detail.id]?.takeIf { it.isVisible() } ?: return@flatMap emptyList()
-            val view = rememberTopicPostView(detail.id)
-            view?.replies.orEmpty().filter { followed[it.author] == true }.map { topic to it }
+            TopicPostView(detail).replies.filter { followed[it.author] == true }.map { topic to it }
         }
         (remote + local).distinctBy { it.second.id }
     } else emptyList()
@@ -437,12 +437,14 @@ internal fun PersonalContentScreen(
                 }
                 if (type == PersonalListKind.Bookmarks && floorBookmarks.isNotEmpty()) {
                     item(key = "personal-floor-bookmarks-title") {
-                        Text(
-                            text = context.getString(R.string.profile_floor_bookmarks, floorBookmarks.size),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        ScaledItem(transformationSpec = spec) {
+                            Text(
+                                text = context.getString(R.string.profile_floor_bookmarks, floorBookmarks.size),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     items(floorBookmarks, key = { "personal-floor-bookmark-${it.topicId}-${it.postId}" }) { bm ->
                         val remove = IconAction(

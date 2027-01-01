@@ -150,6 +150,7 @@ internal fun HomeScreen(
         title = stringResource(R.string.profile_logout_confirm),
         message = stringResource(R.string.profile_logout_message),
         icon = Icons.AutoMirrored.Filled.Logout,
+        destructive = true,
         onDismiss = { confirmLogout = false },
         onConfirm = {
             confirmLogout = false

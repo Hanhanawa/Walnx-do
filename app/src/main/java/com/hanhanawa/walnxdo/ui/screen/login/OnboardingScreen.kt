@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -40,6 +40,7 @@ import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.RadioButton
+import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import com.hanhanawa.walnxdo.R
 import com.hanhanawa.walnxdo.data.forum.ForumFailure
@@ -49,6 +50,7 @@ import com.hanhanawa.walnxdo.data.login.PasswordLogin
 import com.hanhanawa.walnxdo.ui.component.AutoMarqueeText
 import com.hanhanawa.walnxdo.ui.component.PageFooterButton
 import com.hanhanawa.walnxdo.ui.component.RefreshItem
+import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.ScreenListDefaults
 import com.hanhanawa.walnxdo.ui.component.StartupBrand
@@ -97,11 +99,12 @@ internal fun OnboardingScreen(
         withFrameNanos { }
         pages.animateTo(step)
     }
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     transition.AnimatedContent(
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            val enter = slideInHorizontally(tween(260)) { it }
-            val exit = slideOutHorizontally(tween(260)) { -it }
+            val enter = slideInHorizontally(spatialSpec) { it }
+            val exit = slideOutHorizontally(spatialSpec) { -it }
             (enter togetherWith exit).using(null)
         },
     ) { page ->
@@ -132,40 +135,45 @@ internal fun OnboardingScreen(
 
 @Composable
 private fun OnboardingWelcomePage(entrance: WelcomeEntrance?, onNext: () -> Unit) {
-    Layout(
+    ScreenScaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        content = {
-            StartupBrand(iconDescription = stringResource(R.string.onboarding_app_icon_description))
-            val nextDescription = stringResource(R.string.onboarding_next)
-            val modifier = Modifier.welcomeButtonEntrance(entrance)
-            val next = Icons.AutoMirrored.Rounded.ArrowForward
-            if (LocalConfiguration.current.isScreenRound) {
-                EdgeButton(onClick = onNext, modifier = modifier) {
-                    Icon(next, contentDescription = nextDescription)
+        timeText = {},
+    ) {
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                StartupBrand(iconDescription = stringResource(R.string.onboarding_app_icon_description))
+                val nextDescription = stringResource(R.string.onboarding_next)
+                val buttonModifier = Modifier.welcomeButtonEntrance(entrance)
+                val next = Icons.AutoMirrored.Rounded.ArrowForward
+                if (LocalConfiguration.current.isScreenRound) {
+                    EdgeButton(onClick = onNext, modifier = buttonModifier) {
+                        Icon(next, contentDescription = nextDescription)
+                    }
+                    return@Layout
                 }
-                return@Layout
+                PageFooterButton(
+                    onClick = onNext,
+                    modifier = buttonModifier.padding(bottom = 4.dp),
+                    icon = next,
+                    contentDescription = nextDescription,
+                )
+            },
+        ) { items, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val brand = items[0].measure(loose)
+            val button = items[1].measure(loose)
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val centered = (height - brand.height) / 2
+            val shift = (button.height + 10.dp.roundToPx() - centered).coerceIn(0, centered)
+            layout(width, height) {
+                val progress = entrance?.buttonProgress?.value ?: 1f
+                brand.place((width - brand.width) / 2, centered - (shift * progress).roundToInt())
+                button.place((width - button.width) / 2, height - button.height)
             }
-            PageFooterButton(
-                onClick = onNext,
-                modifier = modifier.padding(bottom = 4.dp),
-                icon = next,
-                contentDescription = nextDescription,
-            )
-        },
-    ) { items, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val brand = items[0].measure(loose)
-        val button = items[1].measure(loose)
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val centered = (height - brand.height) / 2
-        val shift = (button.height + 10.dp.roundToPx() - centered).coerceIn(0, centered)
-        layout(width, height) {
-            val progress = entrance?.buttonProgress?.value ?: 1f
-            brand.place((width - brand.width) / 2, centered - (shift * progress).roundToInt())
-            button.place((width - button.width) / 2, height - button.height)
         }
     }
 }
@@ -196,14 +204,16 @@ private fun OnboardingScreenShapePage(onNext: () -> Unit) {
         topContentPadding = 7.dp,
     ) { spec ->
         item(key = "screen-shape-title") {
-            AutoMarqueeText(
-                text = stringResource(R.string.onboarding_screen_shape_title),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 11.dp),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
+            ScaledItem(transformationSpec = spec) {
+                AutoMarqueeText(
+                    text = stringResource(R.string.onboarding_screen_shape_title),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 11.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
         }
         // Screen shape
         lazySegmentedColumn(screenShapeOptions, { it.value }) { option ->

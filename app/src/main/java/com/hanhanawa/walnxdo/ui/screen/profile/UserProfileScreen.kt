@@ -306,7 +306,7 @@ internal fun UserProfileScreen(
             val tabPage = tabRequest(user.username, tab)
             val listState = rememberTransformingLazyColumnState()
             val summaryTab = tab == ProfileTab.Summary
-            if (showLoadFailure(onBack, profile.takeIf { summaryTab }, tabPage)) return@WearHorizontalPager
+            if (showLoadFailure(onBack, profile.takeIf { summaryTab }, tabPage, hasContent = summaryTab)) return@WearHorizontalPager
             val pageTitle = context.getString(tab.title)
             val firstLoad = tabPage.pageLoading() || summaryTab && profile.pageLoading()
             Box(Modifier.fillMaxSize()) {
