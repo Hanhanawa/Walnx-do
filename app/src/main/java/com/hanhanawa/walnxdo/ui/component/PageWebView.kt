@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -222,13 +223,14 @@ private fun WebViewContent(
             pull = 0f
         }
     }
-    AndroidView(
-        factory = { context ->
-            WebViewViewport(context).also {
-                it.attach(webView)
-                viewport = it
-            }
-        },
+    key(webView) {
+        AndroidView(
+            factory = { context ->
+                WebViewViewport(context).also {
+                    it.attach(webView)
+                    viewport = it
+                }
+            },
         update = {
             if (webView.scaleX != scale) {
                 webView.scaleX = scale
@@ -281,7 +283,8 @@ private fun WebViewContent(
                 true
             }
             .requestFocusOnHierarchyActive().focusable(active && !toolsOpen),
-    )
+        )
+    }
     val edgeColor = MaterialTheme.colorScheme.primary
     if (active && !toolsOpen && edgeAlpha.value > 0f) {
         val color = edgeColor.copy(alpha = edgeAlpha.value)

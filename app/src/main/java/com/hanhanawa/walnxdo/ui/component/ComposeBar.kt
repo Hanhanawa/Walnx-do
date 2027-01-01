@@ -182,7 +182,7 @@ private fun FloatingActionButton(action: ComposeCircleAction, buttonSize: Dp, ic
     // Disable taps during exit without changing the button colors.
     val click: () -> Unit = { if (enabled) action.onClick() }
     val buttonModifier = Modifier.touchTargetAwareSize(buttonSize)
-    val shape = IconButtonDefaults.shapes(CircleShape)
+    val shape = IconButtonDefaults.animatedShapes()
     val content: @Composable BoxScope.() -> Unit = {
         Icon(action.icon, contentDescription = action.label, modifier = Modifier.size(iconSize))
     }
@@ -424,6 +424,7 @@ internal fun TransformingLazyColumnItemScope.EditorActionRow(
                 actions.forEach { action ->
                     FilledTonalButton(
                         onClick = action.onClick,
+                        enabled = action.enabled,
                         modifier = Modifier.weight(1f).heightIn(min = height),
                         shape = MaterialTheme.shapes.medium,
                         contentPadding = if (actions.size == 1) ButtonDefaults.ContentPadding else PaddingValues(4.dp),

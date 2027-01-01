@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
@@ -40,7 +39,7 @@ fun PageFooterButton(
             onClick = onClick,
             enabled = enabled,
             modifier = Modifier.touchTargetAwareSize(IconButtonDefaults.SmallButtonSize),
-            shapes = IconButtonDefaults.shapes(CircleShape),
+            shapes = IconButtonDefaults.animatedShapes(),
         ) {
             Icon(icon, contentDescription, Modifier.size(IconButtonDefaults.SmallIconSize))
         }

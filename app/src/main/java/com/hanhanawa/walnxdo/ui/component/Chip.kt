@@ -219,11 +219,12 @@ fun TransformingLazyColumnItemScope.Chip(
     val hasSecondaryLabel = secondaryLabel != null || secondaryLabelContent != null || secondaryLabelBadges.isNotEmpty()
     val centered = icon == null && !hasSecondaryLabel
     if (onClick != null) {
-        RefreshItem(transformationSpec, modifier.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)) {
+        val buttonModifier = modifier.minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+        val content: @Composable () -> Unit = {
             Button(
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
-                transformation = SurfaceTransformation(transformationSpec),
+                transformation = if (transformed) SurfaceTransformation(transformationSpec) else null,
                 colors = when (emphasis) {
                     ChipEmphasis.HIGH -> ButtonDefaults.buttonColors()
 
@@ -269,6 +270,11 @@ fun TransformingLazyColumnItemScope.Chip(
             ) {
                 ChipHeadline(label, 1, centered, headlineBadges, contentColor = headlineColor)
             }
+        }
+        if (transformed) {
+            RefreshItem(transformationSpec, buttonModifier, content)
+        } else {
+            Box(buttonModifier) { content() }
         }
         return
     }

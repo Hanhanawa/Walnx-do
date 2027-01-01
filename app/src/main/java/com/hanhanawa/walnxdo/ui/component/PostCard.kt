@@ -40,8 +40,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -192,6 +192,7 @@ private fun PostOneboxList(oneboxes: List<PostOnebox>) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         oneboxes.forEach { box ->
+            val safeUrl = safeWebUrl(box.url)
             val openExternalLabel = stringResource(R.string.post_open_external_link, box.source)
             val linkOpenFailed = stringResource(R.string.post_link_open_failed, box.url)
             Row(
@@ -199,9 +200,9 @@ private fun PostOneboxList(oneboxes: List<PostOnebox>) {
                     .fillMaxWidth()
                     .clip(ButtonDefaults.shape)
                     .background(scheme.surfaceContainerHigh)
-                    .clickable(role = Role.Button, onClickLabel = openExternalLabel) {
+                    .clickable(enabled = safeUrl != null, role = Role.Button, onClickLabel = openExternalLabel) {
                         try {
-                            uriHandler.openUri(box.url)
+                            uriHandler.openUri(safeUrl ?: return@clickable)
                         } catch (_: Exception) {
                             Toast.makeText(context, linkOpenFailed, Toast.LENGTH_SHORT).show()
                         }
@@ -277,7 +278,7 @@ private fun PostOneboxList(oneboxes: List<PostOnebox>) {
 private fun PostAttachmentList(attachments: List<PostAttachment>) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
+    val uriHandler = LocalWebLinks.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -285,17 +286,17 @@ private fun PostAttachmentList(attachments: List<PostAttachment>) {
         attachments.forEach { attachment ->
             val openAttachmentLabel = stringResource(R.string.post_open_attachment, attachment.name)
             val openFailed = stringResource(R.string.post_attachment_open_failed, attachment.name)
-            val url = attachment.url
+            val safeUrl = safeWebUrl(attachment.url)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = PostCardDefaults.TouchSize)
                     .clip(ButtonDefaults.shape)
                     .background(scheme.surfaceContainerHigh)
-                    .clickable(enabled = !url.isNullOrBlank(), role = Role.Button, onClickLabel = openAttachmentLabel) {
+                    .clickable(enabled = safeUrl != null, role = Role.Button, onClickLabel = openAttachmentLabel) {
                         try {
-                            uriHandler.openUri(url.orEmpty())
-                        } catch (_: IllegalArgumentException) {
+                            uriHandler.openUri(safeUrl ?: return@clickable)
+                        } catch (_: Exception) {
                             Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -510,4 +511,10 @@ internal fun TransformingLazyColumnItemScope.PostCard(
             }
         }
     }
+}
+
+private fun safeWebUrl(raw: String?): String? {
+    val url = raw?.trim()?.takeIf { it.isNotEmpty() }?.toHttpUrlOrNull() ?: return null
+    if (url.encodedUsername.isNotEmpty() || url.encodedPassword.isNotEmpty()) return null
+    return url.toString()
 }

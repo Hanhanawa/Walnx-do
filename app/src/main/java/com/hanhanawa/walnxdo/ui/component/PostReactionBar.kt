@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -146,7 +145,7 @@ private fun PostActionButton(
     FilledIconButton(
         onClick = onClick,
         modifier = Modifier.size(slot, slot.actionHeight).actionInset(slot),
-        shapes = IconButtonDefaults.shapes(CircleShape),
+        shapes = IconButtonDefaults.animatedShapes(),
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = scheme.onSurface.copy(alpha = 0.08f),
             contentColor = scheme.onSurfaceVariant,
@@ -412,7 +411,7 @@ private fun ReactionSummary(
                 // Use the same bounds for system emoji and downloaded images.
                 val x = left + step * i + (iconWidth - icon.width) / 2
                 icon.placeRelativeWithLayer(x, (height - icon.height) / 2) {
-                    scaleX = iconWidth.toFloat() / icon.width
+                    scaleX = if (icon.width > 0) iconWidth.toFloat() / icon.width else 1f
                     scaleY = scaleX
                 }
             }

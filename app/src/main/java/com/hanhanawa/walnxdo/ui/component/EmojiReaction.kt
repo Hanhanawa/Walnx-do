@@ -380,9 +380,7 @@ internal fun ReactionUsersDialog(
         )
         return
     }
-    val exit = key(groups, initialEmoji) {
-        rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
-    }
+    val exit = rememberDialogExit(onDismissRequest = onDismiss, onConfirm = onDismiss)
     FullScreenDialog(onDismissRequest = exit.confirm, modifier = exit.modifier) {
         if (request?.pageLoading(groups.any { it.users.isNotEmpty() }) == true) {
             ScreenList(isLoading = true) {}

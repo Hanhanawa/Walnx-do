@@ -133,9 +133,10 @@ fun Modifier.refreshGesture(
         if (crown.committed && active) return@onPreRotaryScrollEvent true
         val closing = closePanel != null
         val action = closePanel ?: panel
-        val atBoundary = if (closing) !listState.canScrollForward else listState.isAtListStart(topTolerance)
-        val delta = if (closing) event.verticalScrollPixels else -event.verticalScrollPixels
-        val sign = if (closing && !closePanelOnPullDown) -1f else 1f
+        val closeAtEnd = closing && !closePanelOnPullDown
+        val atBoundary = if (closeAtEnd) !listState.canScrollForward else listState.isAtListStart(topTolerance)
+        val delta = if (closeAtEnd) event.verticalScrollPixels else -event.verticalScrollPixels
+        val sign = if (closeAtEnd) -1f else 1f
         crown.timeout?.cancel()
         if (action == null || !active || !atBoundary || delta <= 0f) crown.accumulated = 0f
         if (action != null && active && atBoundary && delta > 0f) {

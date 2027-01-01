@@ -80,15 +80,22 @@ fun panelReveal(
     active: Boolean,
     onOpen: () -> Unit,
 ): Float {
+    val currentOnOpen by rememberUpdatedState(onOpen)
     val progress by animateFloatAsState(
         targetValue = when {
             dismissed -> 0f
             opening -> 1f
             else -> (pullPixels / height.coerceAtLeast(1f)).coerceIn(0f, 1f)
         },
-        animationSpec = if (LocalReduceMotion.current || dragging || hosted || dismissed || (pullPixels > 0f && !opening)) snap() else tween(180),
-        finishedListener = { if (opening && it == 1f && active) onOpen() },
+        animationSpec = if (LocalReduceMotion.current || dragging || hosted || dismissed || (pullPixels > 0f && !opening)) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        },
     )
+    LaunchedEffect(opening, progress, active, dismissed) {
+        if (!dismissed && opening && progress == 1f && active) currentOnOpen()
+    }
     return progress
 }
 
@@ -161,12 +168,12 @@ fun OperationsHost(
         LocalPanelHosted provides menuOpen,
         LocalPanelPull provides pull,
     ) {
+        val stateHolder = rememberSaveableStateHolder()
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = screenActive && !menuOpen)) {
                 content()
             }
             if (!menuClosed && menuKey != null && (menuOpen || pull.floatValue > 0f)) {
-                val stateHolder = rememberSaveableStateHolder()
                 val dim = 1f * (pull.floatValue / 1f).coerceIn(0f, 1f)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)).clearAndSetSemantics {})
                 Box(

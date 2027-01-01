@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -100,58 +98,54 @@ fun TransformingLazyColumnItemScope.ProfileAccountCard(
     val shape = ButtonDefaults.shape
     val showUserId = userId.isNotBlank()
     val avatarSize = if (showUserId) 32.dp else 40.dp
-    Box(
+    InfoCard(
+        transformationSpec = transformationSpec,
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
+            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+            .heightIn(min = ButtonDefaults.Height)
             .clickable(
                 role = Role.Button,
                 onClickLabel = onClickLabel,
                 onClick = onClick,
             ),
+        shape = shape,
+        contentPadding = ButtonDefaults.ContentPadding,
+        verticalArrangement = Arrangement.Center,
     ) {
-        InfoCard(
-            transformationSpec = transformationSpec,
-            modifier = Modifier.heightIn(min = ButtonDefaults.Height),
-            shape = shape,
-            contentPadding = ButtonDefaults.ContentPadding,
-            verticalArrangement = Arrangement.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ButtonDefaults.IconSpacing),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+            WearAvatar(
+                name = avatarText,
+                size = avatarSize,
+                paletteKey = paletteKey,
+                imageKey = imageKey,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                WearAvatar(
-                    name = avatarText,
-                    size = avatarSize,
-                    paletteKey = paletteKey,
-                    imageKey = imageKey,
+                AutoMarqueeText(
+                    text = username,
+                    style = ChipText.title,
+                    color = scheme.onSurface,
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                if (showUserId) {
                     AutoMarqueeText(
-                        text = username,
-                        style = ChipText.title,
-                        color = scheme.onSurface,
+                        text = userId,
+                        style = ChipText.subtitle,
+                        color = scheme.onSurfaceVariant,
                     )
-                    if (showUserId) {
-                        AutoMarqueeText(
-                            text = userId,
-                            style = ChipText.subtitle,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = onClickLabel,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(ButtonDefaults.IconSize),
-                )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = onClickLabel,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+            )
         }
     }
 }

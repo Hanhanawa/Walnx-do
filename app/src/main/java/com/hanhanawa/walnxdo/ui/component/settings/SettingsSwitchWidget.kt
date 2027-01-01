@@ -35,7 +35,7 @@ fun TransformingLazyColumnItemScope.SettingsSwitchWidget(
     largeIcon: Boolean = false,
     iconContent: (@Composable BoxScope.() -> Unit)? = null,
     transformed: Boolean = true,
-    transformSurface: Boolean = true,
+    transformSurface: Boolean = transformed,
     colors: SwitchButtonColors = SwitchButtonDefaults.switchButtonColors(),
 ) {
     SwitchButton(

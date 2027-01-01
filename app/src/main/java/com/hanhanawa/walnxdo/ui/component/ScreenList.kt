@@ -5,7 +5,7 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnFirstLayoutIt
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnFirstLayoutItemProvider.ItemInfo
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
@@ -18,13 +18,13 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.VerticalAlignTop
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,12 +38,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,9 +70,12 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScreenScaffoldDefaults
 import androidx.wear.compose.material3.lazy.ResponsiveTransformationSpec
@@ -205,11 +210,18 @@ fun ScreenList(
     var draggingPanel by remember { mutableStateOf(false) }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val closeDirection = if (closePanelOnPullDown) 1f else -1f
+    val currentOnClosePanel by rememberUpdatedState(onClosePanel)
     val closeProgress by animateFloatAsState(
         if (closingPanel) 1f else (closeDirection * pullProgress.floatValue * threshold / viewportHeight).coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion || draggingPanel || (closeDirection * pullProgress.floatValue > 0f && !closingPanel)) snap() else tween(180),
-        finishedListener = { if (closingPanel && it == 1f && screenActive) onClosePanel?.invoke() },
+        animationSpec = if (reduceMotion || draggingPanel || (closeDirection * pullProgress.floatValue > 0f && !closingPanel)) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        },
     )
+    LaunchedEffect(closingPanel, closeProgress, screenActive) {
+        if (closingPanel && closeProgress == 1f && screenActive) currentOnClosePanel?.invoke()
+    }
     val panelDismissals = LocalPanelDismissals.current
     var lastDismissal by remember { mutableIntStateOf(panelDismissals) }
     val panelWasDismissed = lastDismissal != panelDismissals
@@ -287,7 +299,7 @@ fun ScreenList(
     }
     val animatedOffset by animateFloatAsState(
         pullOffset.floatValue,
-        animationSpec = if (reduceMotion || pullOffset.floatValue != 0f) snap() else tween(180),
+        animationSpec = if (reduceMotion || pullOffset.floatValue != 0f) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
     )
     val currentPanelPull = { if (onClosePanel != null) closeDirection * closeProgress * viewportHeight else panelProgress * viewportHeight }
     val gestureModifier = Modifier.refreshGesture(
@@ -468,6 +480,7 @@ fun ScreenList(
                     EdgeButton(
                         enabled = footerEnabled,
                         onClick = onFooterClick,
+                        buttonSize = if (onConfirm != null && confirmLabel != null) EdgeButtonSize.Medium else EdgeButtonSize.Small,
                         modifier = Modifier.scrollable(
                             listState,
                             orientation = Orientation.Vertical,
@@ -497,36 +510,44 @@ fun ScreenList(
 @Composable
 internal fun BoxScope.RefreshIndicator(visible: Boolean, topPadding: Dp) {
     if (!LocalScreenIsActive.current || LocalPanelHosted.current) return
-    val state = remember { PullToRefreshState() }
-    if (!visible && !state.isAnimating && state.distanceFraction == 0f) return
-
     val reduceMotion = LocalReduceMotion.current
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+    )
+    if (!visible && progress <= 0.01f) return
     val description = stringResource(R.string.wear_loading)
-    LaunchedEffect(visible, reduceMotion) {
-        when {
-            reduceMotion -> state.snapTo(if (visible) 1f else 0f)
-            visible -> state.animateToThreshold()
-            else -> state.animateToHidden()
-        }
-    }
-    // Only mount the indicator. The pull gesture belongs to the operations menu.
-    PullToRefreshDefaults.Indicator(
-        state = state,
-        isRefreshing = visible,
-        modifier = Modifier.align(Alignment.TopCenter)
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
             .padding(top = topPadding)
-            // Bound Material's unbounded clip inside circular Wear pages.
-            .clipToBounds()
+            .size(36.dp)
+            .graphicsLayer {
+                alpha = progress.coerceIn(0f, 1f)
+                val scale = 0.7f + 0.3f * progress
+                scaleX = scale
+                scaleY = scale
+                translationY = with(density) { -12.dp.toPx() * (1f - progress) }
+            }
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
             .clearAndSetSemantics {
                 if (visible) {
                     contentDescription = description
                     progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                 }
             },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        color = MaterialTheme.colorScheme.primary,
-        maxDistance = 40.dp, // The indicator height, measured below TimeText.
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(22.dp),
+            strokeWidth = 2.5.dp,
+            colors = ProgressIndicatorDefaults.colors(
+                indicatorColor = MaterialTheme.colorScheme.primary,
+                trackColor = Color.Transparent,
+            ),
+        )
+    }
 }
 
 @Composable

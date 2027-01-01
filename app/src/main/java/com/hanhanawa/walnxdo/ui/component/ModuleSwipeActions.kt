@@ -1,6 +1,5 @@
 package com.hanhanawa.walnxdo.ui.component
 
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -68,7 +67,7 @@ fun TransformingLazyColumnItemScope.ModuleSwipeActions(
     val density = LocalDensity.current
     val actionHeight = (with(density) { rowSize.height.toDp() } - 8.dp).coerceAtLeast(0.dp)
     val iconSize = (actionHeight * 0.7f).coerceAtMost(ButtonDefaults.LargeIconSize)
-    val actionShapes = IconButtonDefaults.shapes(CircleShape)
+    val actionShapes = IconButtonDefaults.animatedShapes()
     LaunchedEffect(scrolling, active) {
         if (!active) {
             state.snapTo(RevealValue.Covered)

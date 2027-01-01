@@ -49,6 +49,7 @@ fun TransformingLazyColumnItemScope.InfoCard(
     }
     Column(
         modifier = Modifier
+            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
             .graphicsLayer {
                 this.shape = shape
                 clip = true
