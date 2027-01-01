@@ -16,8 +16,16 @@ internal object CloudflareCookieStore {
     }
 
     fun capture() {
-        val cookies = CookieManager.getInstance().getCookie(ForumUrl)
+        val cookies = try {
+            CookieManager.getInstance().getCookie(ForumUrl)
+        } catch (_: RuntimeException) {
+            return
+        }
         header = cookies?.filterCloudflareCookies()
+    }
+
+    fun clear() {
+        header = null
     }
 
     fun value(): String? = header
@@ -34,3 +42,13 @@ private fun String.filterCloudflareCookies(): String? = split(';')
     .filter { it.substringBefore('=').trim() in CloudflareCookieNames }
     .takeIf(List<String>::isNotEmpty)
     ?.joinToString("; ")
+
+internal fun mergeCookieHeader(existing: String?, extra: String?): String? {
+    if (extra.isNullOrBlank()) return existing
+    if (existing.isNullOrBlank()) return extra
+    val present = existing.split(';').mapTo(mutableSetOf()) { it.substringBefore('=').trim() }
+    val missing = extra.split(';')
+        .map(String::trim)
+        .filter { it.isNotEmpty() && it.substringBefore('=').trim() !in present }
+    return if (missing.isEmpty()) existing else "$existing; ${missing.joinToString("; ")}"
+}

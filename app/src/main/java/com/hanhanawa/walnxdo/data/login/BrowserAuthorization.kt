@@ -22,6 +22,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -45,7 +47,7 @@ internal val browserLoginTimeout = 10.minutes
 private class CsrfResponse(val csrf: String)
 
 @Serializable
-private class CaptchaResponse(val success: String)
+private class CaptchaResponse(val success: JsonPrimitive? = null)
 
 @Serializable
 private class PasswordResponse(
@@ -157,7 +159,7 @@ internal suspend fun passwordSession(
     val session = LoginSession(transport)
     var csrf = session.csrfToken()
     val captcha = session.api.verifyCaptcha(csrf, attempt.captcha)
-    if (captcha.success != "OK") throw ForumHttpException(ForumFailure.VerificationRequired, 200, null)
+    if (captcha.success?.contentOrNull != "OK") throw ForumHttpException(ForumFailure.VerificationRequired, 200, null)
 
     // Captcha verification can rotate the server session and its CSRF token.
     // Do not submit the password with the token used for the captcha request.

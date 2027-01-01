@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.http.SslError
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -13,6 +14,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.view.doOnLayout
@@ -20,6 +22,21 @@ import com.hanhanawa.walnxdo.data.login.LoginSite
 import com.hanhanawa.walnxdo.model.DocumentPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal fun clearBrowserSession() {
+    CloudflareCookieStore.clear()
+    try {
+        CookieManager.getInstance().apply {
+            removeAllCookies(null)
+            flush()
+        }
+    } catch (_: RuntimeException) {
+    }
+    try {
+        WebStorage.getInstance().deleteAllData()
+    } catch (_: RuntimeException) {
+    }
+}
 
 internal fun Context.clearBrowserCache(): Boolean {
     return try {
@@ -133,14 +150,15 @@ internal open class BrowserSession(
     }
 
     fun captureCookies() {
-        CloudflareCookieStore.capture()
+        if (current != null) CloudflareCookieStore.capture()
     }
 
     fun close() {
         val view = current ?: return
         captureCookies()
         current = null
-        scrollObserver?.close()
+        scrollObserver?.close(rendererGone)
+        scrollObserver = null
         (view.parent as? ViewGroup)?.removeView(view)
         if (!rendererGone) view.stopLoading()
         view.destroy()
@@ -209,6 +227,8 @@ internal open class BrowserSession(
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         if (current !== view) return true
         rendererGone = true
+        scrollObserver?.close(rendererGone = true)
+        scrollObserver = null
         status.value = status.value.copy(failure = WebFailure.Renderer, reloading = false, hasHistory = false)
         return true
     }

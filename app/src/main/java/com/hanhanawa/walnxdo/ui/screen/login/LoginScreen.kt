@@ -145,11 +145,13 @@ private fun PasswordPage(
     val autofill = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && AppPreferences.autoFillLogin
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !autofill) {
         // AndroidComposeView always reports YES. Exclude it from its parent instead.
-        val view = LocalView.current.parent as View
-        DisposableEffect(view) {
-            val previous = view.importantForAutofill
-            view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            onDispose { view.importantForAutofill = previous }
+        val view = LocalView.current.parent as? View
+        if (view != null) {
+            DisposableEffect(view) {
+                val previous = view.importantForAutofill
+                view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                onDispose { view.importantForAutofill = previous }
+            }
         }
     }
     var checking by remember { mutableStateOf(false) }

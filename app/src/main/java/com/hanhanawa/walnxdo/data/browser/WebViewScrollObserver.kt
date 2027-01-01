@@ -78,10 +78,14 @@ internal class WebViewScrollObserver(
             """.trimIndent(),
         ) {
             if (closed) return@evaluateJavascript
-            val channel = webView.createWebMessageChannel()
-            port = channel[0]
-            channel[0].setWebMessageCallback(this)
-            webView.postWebMessage(WebMessage("wear-scroll", arrayOf(channel[1])), origin)
+            try {
+                val channel = webView.createWebMessageChannel()
+                port = channel[0]
+                channel[0].setWebMessageCallback(this)
+                webView.postWebMessage(WebMessage("wear-scroll", arrayOf(channel[1])), origin)
+            } catch (_: RuntimeException) {
+                close(rendererGone = true)
+            }
         }
     }
 
@@ -89,9 +93,17 @@ internal class WebViewScrollObserver(
         if (!closed) onTopChanged(message.data == "true")
     }
 
-    fun close() {
+    fun close(rendererGone: Boolean = false) {
         closed = true
-        port?.postMessage(WebMessage("stop"))
-        port?.close()
+        val activePort = port ?: return
+        port = null
+        try {
+            if (!rendererGone) activePort.postMessage(WebMessage("stop"))
+        } catch (_: RuntimeException) {
+        }
+        try {
+            activePort.close()
+        } catch (_: RuntimeException) {
+        }
     }
 }

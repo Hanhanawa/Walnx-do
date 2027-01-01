@@ -3,6 +3,7 @@ package com.hanhanawa.walnxdo.data.login
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -57,7 +58,11 @@ class BrowserCallbackActivity : ComponentActivity() {
             }
         }
 
-        private fun Activity.enableCallback(enabled: Boolean) {
+        internal fun resetIfIdle(context: Context) {
+            if (pending == null) context.enableCallback(false)
+        }
+
+        private fun Context.enableCallback(enabled: Boolean) {
             val state = when (enabled) {
                 true -> PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 false -> PackageManager.COMPONENT_ENABLED_STATE_DEFAULT

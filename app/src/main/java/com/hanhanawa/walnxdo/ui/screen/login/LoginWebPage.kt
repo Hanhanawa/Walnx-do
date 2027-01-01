@@ -86,7 +86,7 @@ internal fun LoginWebPage(
                 return
             }
             val retryable = error == ForumFailure.Network || error == ForumFailure.RateLimited ||
-                error == ForumFailure.HttpError || error == ForumFailure.VerificationRequired
+                error == ForumFailure.HttpError
             retryAccount = grant.takeIf { it.canRetryAccount && retryable }
             failure = when (error) {
                 ForumFailure.SignInRequired, ForumFailure.UnexpectedContent -> R.string.login_authorization_invalid
