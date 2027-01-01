@@ -1,6 +1,7 @@
 package com.hanhanawa.walnxdo.ui.state
 
 import com.hanhanawa.walnxdo.data.forum.ConnectCard
+import com.hanhanawa.walnxdo.data.forum.ForumFailure
 import com.hanhanawa.walnxdo.data.forum.ProfileSummary
 import com.hanhanawa.walnxdo.model.ChatWindow
 import com.hanhanawa.walnxdo.model.ComposerLimits
@@ -336,8 +337,8 @@ internal class ForumSections(
     val bookmarks = account?.let { user ->
         val cursor = PageCursor<Int>()
         ForumRequest(scope) { append ->
-            if (!append) store.beginBookmarkSync()
             cursor.load(append, { client.bookmarks(user.username, it) }) { items ->
+                if (!append) store.beginBookmarkSync()
                 store.importBookmarks(items, complete = cursor.next == null)
             }
         }
@@ -570,6 +571,7 @@ internal class ForumSections(
             val channel = "/chat/${it.channelId}"
             it.threadId?.let { thread -> "$channel/thread/$thread" } ?: channel
         }
+        var backoff = 15
         while (true) {
             val subscriptions = buildSet {
                 add(notification)
@@ -583,7 +585,16 @@ internal class ForumSections(
             }
             val positions = subscriptions.associateWith { cursors[it] ?: -1L }
             val result = client.poll(busId, ++sequence, positions)
-            if (result !is ForumResult.Success || !scope.isActive || store.currentUser?.id != userId) return
+            if (!scope.isActive || store.currentUser?.id != userId) return
+            if (result !is ForumResult.Success) {
+                if (result is ForumResult.Failure &&
+                    (result.reason == ForumFailure.SignInRequired || result.reason == ForumFailure.Forbidden)
+                ) return
+                delay(backoff.seconds)
+                backoff = (backoff * 2).coerceAtMost(60)
+                continue
+            }
+            backoff = 15
             val update = result.value
             if (notification in update.changed) {
                 val user = store.currentUser ?: return

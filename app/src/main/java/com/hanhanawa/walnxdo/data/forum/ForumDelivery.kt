@@ -59,6 +59,9 @@ class PickedAttachment(context: Context, private val uri: Uri, val name: String)
     }
 }
 
+private val codeSpanPattern = Regex("""```[\s\S]*?```|`[^`\n]+`""")
+private val localAttachmentLink = Regex("""!?\[[^\]]*]\(\s*(?:content|file)://""", RegexOption.IGNORE_CASE)
+
 internal suspend fun ForumWriteApi.prepareBody(raw: String, files: List<PickedAttachment>): String {
     var text = raw
     for (file in files.distinctBy { it.address }) {
@@ -66,7 +69,9 @@ internal suspend fun ForumWriteApi.prepareBody(raw: String, files: List<PickedAt
         val uploaded = file.upload(this, "composer")
         text = text.replace("(${file.address})", "(${uploaded.shortUrl})")
     }
-    if ("content://" in text || "file://" in text) throw SerializationException("Unresolved local attachment")
+    if (localAttachmentLink.containsMatchIn(codeSpanPattern.replace(text, ""))) {
+        throw SerializationException("Unresolved local attachment")
+    }
     return text
 }
 

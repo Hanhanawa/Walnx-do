@@ -147,8 +147,16 @@ object LocalForumStore {
     private val syncedPosts = mutableSetOf<String>()
     private val importedReactions = mutableSetOf<Long>()
     internal val reactionUsers = mutableStateMapOf<Long, List<ReactionGroup>>()
+    private var sessionOwner: Any? = null
 
-    fun changeSession(account: ForumUser?) {
+    fun releaseSession(owner: Any) {
+        if (sessionOwner !== owner) return
+        sessionOwner = null
+        changeSession(null)
+    }
+
+    fun changeSession(account: ForumUser?, owner: Any? = null) {
+        if (owner != null) sessionOwner = owner
         AppPreferences.selectReader(account?.id)
         AppPreferences.homeFeedSort = PrefValues.SortLatest
         AppPreferences.homeFeedTag = ""
@@ -163,10 +171,8 @@ object LocalForumStore {
         revisions.clear()
         lastReadPost.clear()
         forumUnread.clear()
-        if (currentUser != null) {
-            readLaterTopics.clear()
-            unreadTopics.clear()
-        }
+        readLaterTopics.clear()
+        unreadTopics.clear()
         serverDrafts.clear()
         serverPending.clear()
         withdrawnPendingPosts.clear()
@@ -282,7 +288,14 @@ object LocalForumStore {
         val index = userPositions[profile.username.lowercase()] ?: return addUsers(listOf(profile))
         val previous = userProfiles[index]
         if (previous.id != null && profile.id != null && previous.id != profile.id) return addUsers(listOf(profile))
+        val keepSelfFlags = profile.isCurrentUser || previous.isCurrentUser
         userProfiles[index] = profile.copy(
+            isCurrentUser = keepSelfFlags,
+            canCreateTopic = if (keepSelfFlags) profile.canCreateTopic || previous.canCreateTopic else profile.canCreateTopic,
+            canCreatePoll = if (keepSelfFlags) profile.canCreatePoll || previous.canCreatePoll else profile.canCreatePoll,
+            canUseTemplates = if (keepSelfFlags) profile.canUseTemplates || previous.canUseTemplates else profile.canUseTemplates,
+            staff = if (keepSelfFlags) profile.staff || previous.staff else profile.staff,
+            ignored = if (keepSelfFlags) profile.ignored.ifEmpty { previous.ignored } else profile.ignored,
             avatarTemplate = profile.avatarTemplate ?: previous.avatarTemplate,
             flair = profile.flair ?: previous.flair,
             status = profile.status ?: previous.status,
@@ -636,8 +649,12 @@ object LocalForumStore {
         postReactions[postId] = emoji
     }
 
-    fun postReactionGroups(post: TopicPost): List<ReactionGroup> =
-        mergeReactionGroups(reactionUsers[post.id] ?: post.reactions, postReactions[post.id], currentUsername, post.myReaction)
+    fun postReactionGroups(post: TopicPost): List<ReactionGroup> = mergeReactionGroups(
+        reactionUsers[post.id] ?: post.reactions,
+        postReactions[post.id],
+        currentUsername,
+        if (post.id in reactionUsers) null else post.myReaction,
+    )
     val reportedTopics = mutableStateMapOf<Long, String>()
     val reportedPosts = mutableStateMapOf<Long, String>()
     val deletedTopics = mutableStateMapOf<Long, String>()

@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hanhanawa.walnxdo.R
+import com.hanhanawa.walnxdo.data.browser.clearBrowserSession
 import com.hanhanawa.walnxdo.data.forum.FeedFilter
 import com.hanhanawa.walnxdo.data.forum.ForumFailure
 import com.hanhanawa.walnxdo.data.forum.ForumRepository
@@ -86,7 +87,8 @@ internal class ForumViewModel(
     private var started = false
     private var session = sessionScope()
     private var attempt = 0L
-    private var restorePending = true
+    var restorePending by mutableStateOf(true)
+        private set
     private var restoring: Job? = null
     var initializing by mutableStateOf(true)
         private set
@@ -166,6 +168,8 @@ internal class ForumViewModel(
             is ForumResult.Success -> result.value
         }
         if (ticket != attempt) return ForumResult.Failure(ForumFailure.AuthorizationExpired)
+        val previousUser = LocalForumStore.currentUser
+        if (previousUser != null && previousUser.id != user.id) clearBrowserSession()
         changeSession(candidate, user)
         sessions.bind(session, requireNotNull(user.id), client, apiKey)?.join()
         return if (ticket == attempt) null else ForumResult.Failure(ForumFailure.AuthorizationExpired)
@@ -173,6 +177,7 @@ internal class ForumViewModel(
 
     fun logOut() {
         attempt++
+        clearBrowserSession()
         changeSession(repository(null), null)
         sessions.clear()
     }
@@ -189,7 +194,7 @@ internal class ForumViewModel(
         siteLoaded = null
         feed = ForumLoad()
         site = ForumLoad()
-        LocalForumStore.changeSession(account)
+        LocalForumStore.changeSession(account, owner = this)
         feedFilter = FeedFilter(categoryId = AppPreferences.defaultCategory.toLongOrNull())
         actions = ForumActions(session, client, account, ::applyPoll, ::applyPost)
         sections = ForumSections(session, client, account)
@@ -210,7 +215,12 @@ internal class ForumViewModel(
             reload(LoadTrigger.Retry)
             return
         }
-        topicLoads[topicId]?.verificationOpened = false
+        val load = topicLoads[topicId]
+        load?.verificationOpened = false
+        if (load?.appending == true) {
+            loadMorePosts(topicId, load)
+            return
+        }
         openTopic(topicId, postId, floor, LoadTrigger.Retry)
     }
 
@@ -218,7 +228,7 @@ internal class ForumViewModel(
         if (restorePending) return restore(trigger)
         val loaded = siteLoaded
         val failure = site.failure
-        val retrySite = trigger != LoadTrigger.Automatic && (failure == ForumFailure.Network || failure == ForumFailure.HttpError)
+        val retrySite = trigger != LoadTrigger.Automatic && failure != null
         if (retrySite || failure == null && (loaded == null || loaded.elapsedNow() >= 15.minutes)) loadSite()
         feedJob?.cancel()
         loadFeed(null, trigger)
@@ -342,7 +352,7 @@ internal class ForumViewModel(
         if (owner !== session || id in LocalForumStore.deletedTopics) return ForumFailure.NotFound
         when (result) {
             is ForumResult.Failure -> return result.reason
-            is ForumResult.Success -> showTopic(result.value, page)
+            is ForumResult.Success -> showTopic(result.value, page, updateLoad = false)
         }
         return null
     }
@@ -411,7 +421,7 @@ internal class ForumViewModel(
         LocalForumStore.updateTopic(page.detail, sections::loadBoostUser)
     }
 
-    private fun showTopic(page: TopicPage, base: TopicPage? = null) {
+    private fun showTopic(page: TopicPage, base: TopicPage? = null, updateLoad: Boolean = true) {
         val id = page.detail.id
         val current = pages[id]
         if (current == null || current.users !== page.users) LocalForumStore.addUsers(page.users)
@@ -426,12 +436,19 @@ internal class ForumViewModel(
             }
         }
         storeTopic(merged)
-        topicLoads[id] = ForumLoad(hasMore = merged.pending.isNotEmpty())
+        if (updateLoad) {
+            topicLoads[id] = ForumLoad(hasMore = merged.pending.isNotEmpty())
+        } else {
+            val existing = topicLoads[id]
+            if (existing != null && !existing.loading) {
+                topicLoads[id] = existing.copy(hasMore = merged.pending.isNotEmpty())
+            }
+        }
     }
 
     override fun onCleared() {
         attempt++
         session.cancel()
-        LocalForumStore.changeSession(null)
+        LocalForumStore.releaseSession(this)
     }
 }

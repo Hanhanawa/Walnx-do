@@ -1,5 +1,7 @@
 package com.hanhanawa.walnxdo.data.forum
 
+import com.hanhanawa.walnxdo.data.browser.CloudflareCookieStore
+import com.hanhanawa.walnxdo.data.browser.mergeCookieHeader
 import com.hanhanawa.walnxdo.data.login.ForumCookies
 import com.hanhanawa.walnxdo.data.login.LoginSite
 import java.util.concurrent.TimeUnit
@@ -44,6 +46,18 @@ internal fun createConnectApi(forum: ForumCookies?): ConnectApi {
         .callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false)
         .retryOnConnectionFailure(false)
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.host != "linux.do" && request.url.host != dashboard.host) {
+                return@addNetworkInterceptor chain.proceed(request)
+            }
+            val builder = request.newBuilder()
+            CloudflareCookieStore.userAgent()?.let { builder.header("User-Agent", it) }
+            mergeCookieHeader(request.header("Cookie"), CloudflareCookieStore.value())?.let {
+                builder.header("Cookie", it)
+            }
+            chain.proceed(builder.build())
+        }
         .build()
     return Retrofit.Builder().baseUrl(dashboard).client(client).build().create(ConnectApi::class.java)
 }

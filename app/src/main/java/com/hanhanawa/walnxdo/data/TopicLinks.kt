@@ -16,7 +16,7 @@ internal data class TopicLink(val topicId: Long, val floor: Int? = null) {
 }
 
 private val topicPath = Regex("""/t/(?:(?![0-9]+/)[a-zA-Z0-9_\u4e00-\u9fff-]+/)?([1-9][0-9]*)(?:/([1-9][0-9]*))?/?""")
-private val userPath = Regex("""/u/([^/]+)/?""")
+private val userPath = Regex("""/u/([a-zA-Z0-9._-]+)/?""")
 
 private fun URI.isLinuxDo(): Boolean {
     if (!scheme.equals("https", ignoreCase = true)) return false
@@ -36,7 +36,10 @@ internal fun parseTopicUrl(url: String): TopicLink? {
 internal fun parseUserProfileUrl(url: String): String? {
     val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
     if (!uri.isLinuxDo()) return null
-    return userPath.matchEntire(uri.path.orEmpty())?.groupValues?.get(1)?.takeIf(String::isNotBlank)
+    if (uri.rawPath.orEmpty().contains("%2f", ignoreCase = true)) return null
+    return userPath.matchEntire(uri.path.orEmpty())
+        ?.groupValues?.get(1)
+        ?.takeIf { it.isNotBlank() && it != "." && it != ".." }
 }
 
 internal fun parseClipboardTopic(text: CharSequence): TopicLink? {

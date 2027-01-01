@@ -12,6 +12,7 @@ import kotlinx.serialization.SerializationException
 import com.hanhanawa.walnxdo.data.login.LoginSite
 import com.hanhanawa.walnxdo.data.login.PasswordSessionPath
 import com.hanhanawa.walnxdo.data.browser.CloudflareCookieStore
+import com.hanhanawa.walnxdo.data.browser.mergeCookieHeader
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -217,7 +218,12 @@ internal fun forumHttpClient(userApiKey: String? = null): OkHttpClient = OkHttpC
         if (userApiKey != null) builder.header("User-Api-Key", userApiKey)
 
         val response = chain.proceed(builder.build())
-        val failure = response.forumFailure() ?: return@addInterceptor response
+        val failure = try {
+            response.forumFailure()
+        } catch (error: Throwable) {
+            response.close()
+            throw error
+        } ?: return@addInterceptor response
         response.close()
         throw ForumHttpException(failure, response.code, response.header("Retry-After"))
     }
@@ -225,10 +231,8 @@ internal fun forumHttpClient(userApiKey: String? = null): OkHttpClient = OkHttpC
         val request = chain.request()
         val builder = request.newBuilder()
         CloudflareCookieStore.userAgent()?.let { builder.header("User-Agent", it) }
-        val cloudflare = CloudflareCookieStore.value()
-        if (cloudflare != null) {
-            val cookie = request.header("Cookie")?.let { "$it; $cloudflare" } ?: cloudflare
-            builder.header("Cookie", cookie)
+        mergeCookieHeader(request.header("Cookie"), CloudflareCookieStore.value())?.let {
+            builder.header("Cookie", it)
         }
         chain.proceed(builder.build())
     }
@@ -291,9 +295,11 @@ private fun Response.forumFailure(): ForumFailure? {
     }
     if (code == 429) return ForumFailure.RateLimited
     if (code == 409 && request.url.encodedPath == "/drafts.json") return ForumFailure.DraftConflict
-    if (code in listOf(400, 409, 422) && request.method != "GET") return ForumFailure.WriteRejected
+    if (code in listOf(400, 409, 422) && request.method != "GET") {
+        return if (path.startsWith("/captcha/")) ForumFailure.VerificationRequired else ForumFailure.WriteRejected
+    }
     if (!isSuccessful) return ForumFailure.HttpError
-    val write = request.method != "GET" && !request.url.encodedPath.startsWith("/session")
+    val write = request.method != "GET" && !path.startsWith("/session") && !path.startsWith("/captcha/")
     if (request.url.encodedPath.startsWith("/message-bus/")) {
         return ForumFailure.UnexpectedContent.takeUnless { body.contentType()?.subtype == "json" && code == 200 }
     }

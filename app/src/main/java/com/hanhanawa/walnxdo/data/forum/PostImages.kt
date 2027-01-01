@@ -27,7 +27,9 @@ internal val imageClient = OkHttpClient.Builder()
     .callTimeout(12, TimeUnit.SECONDS)
     .build()
 
-private val imageFlights = mutableMapOf<HttpUrl, ImageFlight>()
+private data class ImageFlightKey(val url: HttpUrl, val client: OkHttpClient)
+
+private val imageFlights = mutableMapOf<ImageFlightKey, ImageFlight>()
 
 private class ImageFlight(url: HttpUrl, client: OkHttpClient) : Callback {
     val result = CompletableDeferred<ImagePayload?>()
@@ -43,19 +45,21 @@ private class ImageFlight(url: HttpUrl, client: OkHttpClient) : Callback {
     }
 
     override fun onResponse(call: Call, response: Response) {
-        val payload = try {
-            response.use { it.imagePayload() }
+        var payload: ImagePayload? = null
+        try {
+            payload = response.use { it.imagePayload() }
         } catch (_: IOException) {
-            null
+        } finally {
+            result.complete(payload)
         }
-        result.complete(payload)
     }
 }
 
 internal suspend fun loadPostImage(url: HttpUrl, client: OkHttpClient = imageClient): ImagePayload? {
     if (!url.isForumImage()) return null
+    val key = ImageFlightKey(url, client)
     val flight = synchronized(imageFlights) {
-        imageFlights.getOrPut(url) { ImageFlight(url, client) }.also { it.readers++ }
+        imageFlights.getOrPut(key) { ImageFlight(url, client) }.also { it.readers++ }
     }
     try {
         return flight.result.await()
@@ -64,7 +68,7 @@ internal suspend fun loadPostImage(url: HttpUrl, client: OkHttpClient = imageCli
         synchronized(imageFlights) {
             flight.readers--
             if (flight.readers == 0) {
-                imageFlights.remove(url)
+                imageFlights.remove(key)
                 if (!flight.result.isCompleted) flight.call.cancel()
             }
         }

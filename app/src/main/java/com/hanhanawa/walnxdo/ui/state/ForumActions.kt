@@ -41,6 +41,7 @@ import com.hanhanawa.walnxdo.model.TopicPost
 import com.hanhanawa.walnxdo.model.reactionGlyphs
 import com.hanhanawa.walnxdo.model.reactionId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -103,11 +104,17 @@ internal class ForumActions(
         }
         if (quietKey != null && !quietWrites.add(quietKey)) return
         if (quietKey == null) sending = true
-        val job = scope.launch {
-            val result = submission.withLock { request { operation(api()) } }
-            if (quietKey == null) sending = false
-            if (quietKey != null) quietWrites.remove(quietKey)
-            completed?.invoke()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val result = try {
+                submission.withLock { request { operation(api()) } }
+            } finally {
+                if (quietKey == null) {
+                    if (pending === coroutineContext[Job]) sending = false
+                } else {
+                    quietWrites.remove(quietKey)
+                }
+                completed?.invoke()
+            }
             when (result) {
                 is ForumResult.Success -> success(result.value)
                 is ForumResult.Failure -> notice = when (result.reason) {
@@ -118,6 +125,7 @@ internal class ForumActions(
             }
         }
         if (quietKey == null) pending = job
+        job.start()
     }
 
     fun saveDraft(draft: LocalDraft, done: () -> Unit) {

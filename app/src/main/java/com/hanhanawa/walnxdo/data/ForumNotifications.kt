@@ -69,7 +69,7 @@ internal fun Intent.forumNotificationOwner(): Long? {
 
 private fun Context.inboxIntent() = Intent(this, MainActivity::class.java)
     .setAction(OpenInbox)
-    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
 internal fun Context.cancelForumNotification() {
     getSystemService(NotificationManager::class.java).cancel(ForumChannel, ForumAlertId)
