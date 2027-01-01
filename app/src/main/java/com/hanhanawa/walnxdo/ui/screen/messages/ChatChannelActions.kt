@@ -185,15 +185,16 @@ internal fun ChatChannelActions(
         ChatRenameDialog(
             isGroup = conversation.isGroup,
             initialText = renameDraft.ifBlank { conversation.title },
+            sending = writer.sending,
             onDismiss = { showRename = false },
-            onConfirm = { newTitle ->
+            onConfirm = { newTitle, close ->
                 writer.renameChannel(channelId, newTitle) {
                     val index = conversations.indexOfFirst { it.id == channelId }
                     if (index >= 0) {
                         conversations[index] = conversations[index].copy(title = newTitle)
                     }
                     renameDraft = newTitle
-                    showRename = false
+                    close()
                     onFeedback(context.getString(R.string.msg_renamed_local))
                 }
             },
@@ -224,8 +225,9 @@ internal fun ChatChannelActions(
 private fun ChatRenameDialog(
     isGroup: Boolean,
     initialText: String,
+    sending: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    onConfirm: (String, () -> Unit) -> Unit,
 ) {
     val rename = rememberSaveable(initialText, saver = TextFieldState.Saver) { TextFieldState(initialText) }
     val focusRequester = remember { FocusRequester() }
@@ -235,11 +237,12 @@ private fun ChatRenameDialog(
 
     val exit = rememberDialogExit(
         onDismissRequest = onDismiss,
-        onConfirm = {
-            val value = rename.text.toString().trim()
-            if (value.isNotEmpty()) onConfirm(value)
-        },
+        onConfirm = onDismiss,
     )
+    val submit = {
+        val value = rename.text.toString().trim()
+        if (value.isNotEmpty() && !sending && !exit.isClosing()) onConfirm(value, exit.confirm)
+    }
     LongPressMenuPage(
         icon = Icons.Rounded.Edit,
         title = context.getString(R.string.msg_rename_prefix, context.getString(if (isGroup) R.string.msg_channel_word else R.string.msg_conversation_word)),
@@ -261,7 +264,7 @@ private fun ChatRenameDialog(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                 cursorBrush = SolidColor(scheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                onKeyboardAction = { if (rename.text.isNotBlank()) exit.confirm() },
+                onKeyboardAction = { submit() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
@@ -288,8 +291,8 @@ private fun ChatRenameDialog(
                 transformationSpec = spec,
                 icon = Icons.Rounded.Check,
                 label = context.getString(R.string.msg_save),
-                enabled = rename.text.isNotBlank(),
-                onClick = exit.confirm,
+                enabled = rename.text.isNotBlank() && !sending && !exit.isClosing(),
+                onClick = submit,
             )
         }
     }

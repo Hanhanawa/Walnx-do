@@ -181,6 +181,7 @@ internal fun MessagesScreen(
                     writer.privateMessage(chosen.map { it.username }, title.trim(), body.trim()) { id ->
                         selectedRecipients = emptySet()
                         back()
+                        back()
                         mail?.reload()
                         if (id != null) onOpenTopic(id)
                     }
@@ -208,7 +209,7 @@ internal fun MessagesScreen(
                         transformationSpec = spec,
                         iconContent = { UserAvatar(user.username) },
                         label = if (checked) "✓ ${user.displayName}" else user.displayName,
-                        secondaryText = "@${user.username} · ${user.title}",
+                        secondaryText = listOf("@${user.username}", user.title).filter { it.isNotBlank() }.joinToString(" · "),
                         colors = if (checked) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                         onClick = {
                             selectedRecipients = if (checked) selectedRecipients - user.username else selectedRecipients + user.username

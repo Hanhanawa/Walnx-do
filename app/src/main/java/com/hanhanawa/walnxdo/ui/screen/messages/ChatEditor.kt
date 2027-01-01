@@ -85,11 +85,15 @@ internal fun ChatInputDialog(
         preview = false
     }
     val sent = LocalForumActions.current.sending
+    val messageBody = if (quoteTarget == null) {
+        input.draftText.trim()
+    } else {
+        input.draftText.replaceFirst(initialText, "").trim()
+    }
+    val canSend = !sent && (messageBody.isNotEmpty() || attachment != null)
     val submit = {
-        val value = input.draftText.trim()
-        if (active && !sent && (value.isNotEmpty() || attachment != null)) {
-            val body = if (quoteTarget == null) value else input.draftText.replaceFirst(initialText, "").trim()
-            onSend(body, attachment, quoteTarget)
+        if (active && canSend) {
+            onSend(messageBody, attachment, quoteTarget)
         }
     }
     // Focus needs a laid-out destination.
@@ -123,7 +127,7 @@ internal fun ChatInputDialog(
         onConfirm = submit,
         confirmLabel = stringResource(if (editing) R.string.msg_save else R.string.msg_send),
         confirmIcon = if (editing) Icons.Rounded.Save else Icons.AutoMirrored.Rounded.Send,
-        confirmEnabled = !sent && (input.draftText.isNotBlank() || attachment != null),
+        confirmEnabled = canSend,
         itemSpacing = ScreenListDefaults.FormItemSpacing,
     ) { spec ->
         quoteTarget?.let { messageId ->

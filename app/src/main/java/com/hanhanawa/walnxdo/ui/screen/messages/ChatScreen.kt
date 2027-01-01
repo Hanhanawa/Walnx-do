@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +81,7 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.CardDefaults
 import com.hanhanawa.walnxdo.ui.component.LoadingIndicator
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
@@ -425,6 +429,13 @@ internal fun ChatScreen(
     val levelLabel = chatNotifyLevelLabel(context, level)
     val detailTitle = context.getString(if (conversation.isGroup) R.string.msg_channel_details else R.string.msg_conversation_details)
 
+    LaunchedEffect(feedback) {
+        feedback?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            feedback = null
+        }
+    }
+
     SubNavigation { page, open, back ->
         if (page == "search") {
             SearchPage(
@@ -435,16 +446,19 @@ internal fun ChatScreen(
                 onSearch = { value ->
                     searchQuery = value
                     back()
+                    if (value.trim().isNotEmpty()) open("search-results")
                 },
             )
             return@SubNavigation
         }
-        if (query.isNotEmpty()) {
+        if (page == "search-results" && query.isNotEmpty()) {
             val results = search(query)
             val matches = LocalForumStore.chatSearches[channelId to query].orEmpty()
             LaunchedEffect(results) { results?.reload() }
-            val close = { searchQuery = "" }
-            PageBackHandler(enabled = true, onBack = close)
+            val close = {
+                searchQuery = ""
+                back()
+            }
             if (results.showLoadFailure(close)) return@SubNavigation
             ScreenList(
                 pageTitle = query, onBack = close,
@@ -793,24 +807,29 @@ internal fun ChatScreen(
                     },
                     scrollIndicator = { if (!LocalScrollCaptureInProgress.current) ScrollIndicator(listState) },
                 ) { scaffoldPadding ->
+                    val layoutDirection = LocalLayoutDirection.current
                     TransformingLazyColumn(
                         modifier = Modifier.fillMaxSize()
                             .paginate(listState, request?.onNextPage, reverseLayout = true),
                         state = listState,
                         reverseLayout = true,
                         contentPadding = PaddingValues(
+                            start = scaffoldPadding.calculateStartPadding(layoutDirection),
+                            end = scaffoldPadding.calculateEndPadding(layoutDirection),
                             top = maxOf(scaffoldPadding.calculateTopPadding(), chatTop),
                             bottom = maxOf(scaffoldPadding.calculateBottomPadding(), actionInset),
                         ),
                         verticalArrangement = Arrangement.Bottom,
                     ) {
                         if (visibleMessages.isEmpty() && request?.showEmpty != false) {
+                            typingNotice()
                             item(key = "empty-chat") {
                                 EmptyState(
                                     chatSpec, Icons.AutoMirrored.Rounded.Chat,
                                     context.getString(if (searchQuery.isBlank()) R.string.msg_empty_chat else R.string.msg_no_matching_messages),
                                 )
                             }
+                        } else if (visibleMessages.isNotEmpty()) {
                             typingNotice()
                         }
                         visibleMessages.forEachIndexed { index, message ->
@@ -819,7 +838,10 @@ internal fun ChatScreen(
                                 val continues = newer != null && !newer.fromMe && newer.senderUsername == message.senderUsername &&
                                     newer.timestampMillis != null && message.timestampMillis != null &&
                                     newer.timestampMillis - message.timestampMillis in 0 until 2 * DateUtils.MINUTE_IN_MILLIS
-                                ScaledItem(transformationSpec = chatSpec) {
+                                ScaledItem(
+                                    transformationSpec = chatSpec,
+                                    modifier = Modifier.minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                                ) {
                                     ChatBubble(
                                         message = message,
                                         sender = if (message.fromMe) currentUsername
@@ -853,7 +875,6 @@ internal fun ChatScreen(
                             if (stamp != null && showDate) {
                                 item(key = "chat-date-${message.id}") { ChatDate(stamp) }
                             }
-                            if (index == 0) typingNotice()
                             if (searchQuery.isBlank() && unreadDividerCount > 0 && index == unreadDividerCount - 1) {
                                 item(key = "chat-unread-divider") {
                                     Row(
@@ -1019,12 +1040,6 @@ internal fun ChatScreen(
                         onOpenUser(username)
                     },
                 )
-            }
-        }
-        LaunchedEffect(feedback) {
-            feedback?.let { message ->
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                feedback = null
             }
         }
     }

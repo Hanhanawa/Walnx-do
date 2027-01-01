@@ -201,7 +201,7 @@ internal fun ChatBubble(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.5.dp)
+            .padding(vertical = 2.5.dp)
             .semantics {
                 if (senderName != null) text = AnnotatedString(senderName)
                 if (selectionMode) {
