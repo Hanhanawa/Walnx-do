@@ -138,7 +138,11 @@ fun TopicRevisionScreen(
                     label = stringResource(R.string.revision_compare, compare.id),
                     secondaryText = stringResource(R.string.revision_compare_desc, selected.id, compare.id),
                     onClick = {
-                        compareId = revisions.firstOrNull { it.id != selected.id && it.id != compare.id }?.id ?: compare.id
+                        val others = revisions.filter { it.id != selected.id }
+                        if (others.isNotEmpty()) {
+                            val nextIndex = (others.indexOfFirst { it.id == compare.id } + 1) % others.size
+                            compareId = others[nextIndex].id
+                        }
                     },
                 )
             }

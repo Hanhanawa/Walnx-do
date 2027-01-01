@@ -174,6 +174,7 @@ fun ReplyEditorScreen(
             },
             onClearText = {
                 input.draftText = ""
+                files.clear()
                 preview = false
             },
         )

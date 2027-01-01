@@ -77,7 +77,7 @@ internal fun PostActionsDialog(
     if (showNoteEditor) {
         val exit = rememberDialogExit(
             onDismissRequest = { showNoteEditor = false },
-            onConfirm = { showNoteEditor = false },
+            onConfirm = onDismiss,
         )
         LongPressMenuPage(
             icon = Icons.Rounded.Bookmark,
@@ -110,10 +110,10 @@ internal fun PostActionsDialog(
                     transformationSpec = spec,
                     icon = Icons.Rounded.Bookmark,
                     label = context.getString(R.string.topic_save),
+                    enabled = !writer.sending && !exit.isClosing(),
                     onClick = {
                         writer.saveFloor(topicId, post, topicTitle, noteInput.text.toString()) {
                             exit.confirm()
-                            onDismiss()
                             onFeedback(context.getString(R.string.topic_floor_bookmarked, post.floor))
                         }
                     },
@@ -270,10 +270,8 @@ internal fun AnswerVoteDialog(
                 transformationSpec = spec,
                 icon = if (myVote == 1) Icons.Rounded.Check else Icons.Rounded.ThumbUp,
                 label = context.getString(if (myVote == 1) R.string.topic_answer_upvoted_cancel else R.string.topic_answer_upvote),
-                onClick = {
-                    onVote(1)
-                    exit.confirm()
-                },
+                enabled = !exit.isClosing(),
+                onClick = { exit.afterClose { onVote(1) } },
             )
         }
         item(key = "answer-vote-down") {
@@ -281,10 +279,8 @@ internal fun AnswerVoteDialog(
                 transformationSpec = spec,
                 icon = if (myVote == -1) Icons.Rounded.Check else Icons.Rounded.ThumbDown,
                 label = context.getString(if (myVote == -1) R.string.topic_answer_downvoted_cancel else R.string.topic_answer_downvote),
-                onClick = {
-                    onVote(-1)
-                    exit.confirm()
-                },
+                enabled = !exit.isClosing(),
+                onClick = { exit.afterClose { onVote(-1) } },
             )
         }
     }
@@ -292,8 +288,9 @@ internal fun AnswerVoteDialog(
 
 @Composable
 internal fun QuickReplyDialog(
+    sending: Boolean,
     onDismiss: () -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (String, () -> Unit) -> Unit,
 ) {
     val context = rememberAppContext()
     val replyState = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
@@ -334,8 +331,8 @@ internal fun QuickReplyDialog(
                 transformationSpec = spec,
                 icon = Icons.AutoMirrored.Rounded.Send,
                 label = context.getString(R.string.reply_editor_send),
-                enabled = replyState.text.isNotBlank(),
-                onClick = { onSend(replyState.text.toString().trim()) },
+                enabled = replyState.text.isNotBlank() && !sending && !exit.isClosing(),
+                onClick = { onSend(replyState.text.toString().trim(), exit.confirm) },
             )
         }
     }

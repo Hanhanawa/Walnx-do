@@ -165,8 +165,8 @@ internal fun TopicScreen(
     }
     val actions = LocalForumActions.current
     val view = rememberTopicPostView(topicId)
-    if (!load.hasMore && load.showLoadFailure(onBack, hasContent = false, onRetry)) return
-    if (view == null || load.loading && !load.hasMore) {
+    if (!load.hasMore && load.showLoadFailure(onBack, hasContent = view != null, onRetry)) return
+    if (view == null) {
         ScreenList(isLoading = true, onBack = onBack) { }
         return
     }
@@ -558,6 +558,7 @@ internal fun TopicScreen(
     Box(modifier = Modifier.fillMaxSize()) {
             OperationList(
                 menuKey = "topic-$topicId",
+                isRefreshing = load.loading && !load.appending,
                 onEndReached = load.nextPage(onLoadMore),
             endIndex = readingItems.endIndex,
                 menuTitle = context.getString(R.string.topic_panel_title),
@@ -917,9 +918,10 @@ internal fun TopicScreen(
     }
     if (showQuickReply && canReply && currentUsername != null) {
         QuickReplyDialog(
+            sending = actions.sending,
             onDismiss = { showQuickReply = false },
-            onSend = { content ->
-                actions.reply(topicId, content, null, emptyList()) { showQuickReply = false }
+            onSend = { content, close ->
+                actions.reply(topicId, content, null, emptyList()) { close() }
             },
         )
     }

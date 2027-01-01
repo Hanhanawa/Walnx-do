@@ -269,12 +269,17 @@ internal fun CreateTopicScreen(
             if (canPublish && tagHint == null) showPublishConfirm = true
         }.takeIf { actions.canCreateTopic }
         val saveDraft = {
+            val snapshotBody = draft.body
+            val uploadedFiles = draft.pickedFiles
+            val uploadedAttachments = draft.attachments
             actions.saveDraft(draft) {
-                val remote = LocalForumStore.serverDrafts.first { it.key == draft.cloudKey }
-                if (bodyInput.draftText == draft.body) {
-                    bodyInput.draftText = remote.body
-                    files.clear()
-                    attachments.clear()
+                val remote = LocalForumStore.serverDrafts.firstOrNull { it.key == draft.cloudKey } ?: return@saveDraft
+                val synced = mergeSavedDraftBody(bodyInput.draftText, snapshotBody, remote.body, uploadedFiles)
+                if (synced != null) {
+                    bodyInput.draftText = synced
+                    val uploadedAddresses = uploadedFiles.mapTo(mutableSetOf()) { it.address }
+                    files.removeAll { it.address in uploadedAddresses }
+                    attachments.removeAll(uploadedAttachments.toSet())
                 }
                 saved = edited.copy(body = remote.body, remote = remote, attachments = emptyList(), pickedFiles = emptyList())
                 Toast.makeText(context, R.string.draft_synced, Toast.LENGTH_SHORT).show()
@@ -481,6 +486,7 @@ private fun EditTopicContent(topicId: Long, mainPost: TopicPost, raw: String, ti
             return@SubNavigation
         }
 
+        val hasRevisions = mainPost.canViewHistory && mainPost.editCount > 0
         val exit = rememberEditorBack(
             preview, titleInput.draftText != title || bodyInput.draftText != raw,
             { preview = false }, onBack,
@@ -488,7 +494,7 @@ private fun EditTopicContent(topicId: Long, mainPost: TopicPost, raw: String, ti
         ScreenList(
             modifier = Modifier.imePadding(),
             pageTitle = stringResource(R.string.composer_edit_topic),
-            listState = rememberEditorListState(preview, inputIndex = 3),
+            listState = rememberEditorListState(preview, inputIndex = if (hasRevisions) 3 else 2),
             itemSpacing = ScreenListDefaults.FormItemSpacing,
             onBack = exit,
             onConfirm = {
@@ -499,9 +505,9 @@ private fun EditTopicContent(topicId: Long, mainPost: TopicPost, raw: String, ti
             },
             confirmLabel = stringResource(R.string.composer_save),
             confirmIcon = Icons.Rounded.Save,
-            confirmEnabled = titleInput.draftText.isNotBlank() && bodyInput.draftText.isNotBlank(),
+            confirmEnabled = !actions.sending && titleInput.draftText.isNotBlank() && bodyInput.draftText.isNotBlank(),
         ) { spec ->
-            if (mainPost.canViewHistory && mainPost.editCount > 0) item {
+            if (hasRevisions) item {
                 SettingsJumpPageWidget(
                     spec = spec,
                     icon = Icons.Rounded.History,
@@ -585,6 +591,7 @@ internal fun EditPostContent(
             return@SubNavigation
         }
 
+        val actions = LocalForumActions.current
         val exit = rememberEditorBack(preview, bodyInput.draftText != initialBody, { preview = false }, onBack)
         ScreenList(
             modifier = Modifier.imePadding(),
@@ -595,7 +602,7 @@ internal fun EditPostContent(
             },
             confirmLabel = stringResource(R.string.composer_save),
             confirmIcon = Icons.Rounded.Save,
-            confirmEnabled = bodyInput.draftText.isNotBlank(),
+            confirmEnabled = !actions.sending && bodyInput.draftText.isNotBlank(),
         ) { spec ->
             item {
                 InfoCard(
@@ -672,4 +679,26 @@ private fun EditorField(
             field()
         },
     )
+}
+
+private val draftUploadUrl = Regex("""upload://[^\s)]+""")
+
+private fun mergeSavedDraftBody(
+    currentBody: String,
+    snapshotBody: String,
+    remoteBody: String,
+    uploadedFiles: List<PickedAttachment>,
+): String? {
+    if (currentBody == snapshotBody) return remoteBody
+    if (uploadedFiles.isEmpty()) return null
+    if (currentBody.startsWith(snapshotBody)) {
+        return remoteBody + currentBody.removePrefix(snapshotBody)
+    }
+    val newUploads = draftUploadUrl.findAll(remoteBody).map { it.value }.toMutableList()
+    draftUploadUrl.findAll(snapshotBody).forEach { newUploads.remove(it.value) }
+    val localUrls = uploadedFiles.map { it.address }.distinct().filter { "($it)" in snapshotBody }
+    if (localUrls.size != newUploads.size) return null
+    return localUrls.zip(newUploads).fold(currentBody) { text, (local, short) ->
+        text.replace("($local)", "($short)")
+    }
 }

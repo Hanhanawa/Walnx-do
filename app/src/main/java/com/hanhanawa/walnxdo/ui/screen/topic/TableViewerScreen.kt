@@ -46,6 +46,7 @@ import com.hanhanawa.walnxdo.ui.component.EmptyState
 import com.hanhanawa.walnxdo.ui.component.IconAction
 import com.hanhanawa.walnxdo.ui.component.LoadFailurePage
 import com.hanhanawa.walnxdo.ui.component.OperationList
+import com.hanhanawa.walnxdo.ui.component.ScaledItem
 import com.hanhanawa.walnxdo.ui.component.ScreenList
 import com.hanhanawa.walnxdo.ui.component.SearchPage
 import com.hanhanawa.walnxdo.ui.component.rememberAppContext
@@ -232,7 +233,9 @@ internal fun TableRowsScreen(rows: List<List<String>>, onBack: () -> Unit, topic
                 }
                 else -> {
                     if (query.isNotBlank()) item(key = "matches") {
-                        Text(context.getString(R.string.tools_table_match, dataRows.size, rows.size - 1), style = MaterialTheme.typography.labelSmall)
+                        ScaledItem(transformationSpec = spec) {
+                            Text(context.getString(R.string.tools_table_match, dataRows.size, rows.size - 1), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     val pinned = freezeFirst && visibleColumnIndices.size > 1
                     val moving = if (pinned) visibleColumnIndices.drop(1) else visibleColumnIndices
@@ -265,10 +268,12 @@ internal fun TableRowsScreen(rows: List<List<String>>, onBack: () -> Unit, topic
                             )
                         }
                         // Visible rows share column widths and a horizontal scroll position.
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (pinned) cell(visibleColumnIndices.first(), true)
-                            Row(Modifier.weight(1f).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                moving.forEach { column -> cell(column, false) }
+                        ScaledItem(transformationSpec = spec) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (pinned) cell(visibleColumnIndices.first(), true)
+                                Row(Modifier.weight(1f).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    moving.forEach { column -> cell(column, false) }
+                                }
                             }
                         }
                     }
