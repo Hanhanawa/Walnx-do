@@ -103,7 +103,7 @@ sealed interface AppRoute : NavKey {
     data object Search : AppRoute
 
     @Serializable
-    data class SearchResults(val query: String) : AppRoute
+    data class SearchResults(val query: String, val instance: Long = 0L) : AppRoute
 
     @Serializable
     data class Topic(
@@ -113,6 +113,7 @@ sealed interface AppRoute : NavKey {
         val postId: Long? = null,
         val headingIndex: Int? = null,
         val floor: Int? = null,
+        val instance: Long = 0L,
     ) : AppRoute
 
     @Serializable
@@ -174,10 +175,10 @@ sealed interface AppRoute : NavKey {
     data class TableViewer(val topicId: Long) : AppRoute
 
     @Serializable
-    data class UserProfile(val username: String) : AppRoute
+    data class UserProfile(val username: String, val instance: Long = 0L) : AppRoute
 
     @Serializable
-    data class UserList(val username: String, val kind: String) : AppRoute
+    data class UserList(val username: String, val kind: String, val instance: Long = 0L) : AppRoute
 
     @Serializable
     data class PersonalList(val kind: String) : AppRoute
@@ -189,7 +190,35 @@ sealed interface AppRoute : NavKey {
     data class Messages(val mode: String) : AppRoute
 
     @Serializable
-    data class Chat(val window: ChatWindow) : AppRoute {
+    data class Chat(val window: ChatWindow, val instance: Long = 0L) : AppRoute {
         constructor(channelId: Long) : this(ChatWindow(channelId))
     }
+}
+
+internal fun AppRoute.routeInstance(): Long = when (this) {
+    is AppRoute.Topic -> instance
+    is AppRoute.UserProfile -> instance
+    is AppRoute.UserList -> instance
+    is AppRoute.SearchResults -> instance
+    is AppRoute.Chat -> instance
+    else -> 0L
+}
+
+internal fun AppRoute.sameDestination(other: AppRoute): Boolean = when {
+    this === other -> true
+    this is AppRoute.Topic && other is AppRoute.Topic -> copy(instance = 0L) == other.copy(instance = 0L)
+    this is AppRoute.UserProfile && other is AppRoute.UserProfile -> username == other.username
+    this is AppRoute.UserList && other is AppRoute.UserList -> username == other.username && kind == other.kind
+    this is AppRoute.SearchResults && other is AppRoute.SearchResults -> query == other.query
+    this is AppRoute.Chat && other is AppRoute.Chat -> window == other.window
+    else -> this == other
+}
+
+internal fun AppRoute.withRouteInstance(id: Long): AppRoute? = when (this) {
+    is AppRoute.Topic -> copy(instance = id)
+    is AppRoute.UserProfile -> copy(instance = id)
+    is AppRoute.UserList -> copy(instance = id)
+    is AppRoute.SearchResults -> copy(instance = id)
+    is AppRoute.Chat -> copy(instance = id)
+    else -> null
 }

@@ -256,10 +256,12 @@ private fun MainNavigation(
         }
     }
     LaunchedEffect(liveSections, alertLevel) { context.cancelForumNotification() }
-    LaunchedEffect(notificationOwner, liveSections) {
+    LaunchedEffect(notificationOwner, liveSections, forum.restorePending) {
         val owner = notificationOwner ?: return@LaunchedEffect
+        if (forum.restorePending) return@LaunchedEffect
         onNotificationHandled()
         if (owner == liveSections.accountId && alertLevel != null && navigator.top != AppRoute.NotificationCenter) {
+            if (navigator.top == AppRoute.Operations) pop()
             navigator.open(AppRoute.NotificationCenter)
         }
     }
@@ -436,7 +438,7 @@ private fun MainNavigation(
                                     onBack = {
                                         pendingCategory?.let { categoryOverride = it }
                                         pendingCategory = null
-                                        pop()
+                                        if (navigator.top == AppRoute.Operations) pop()
                                     },
                                     onClosing = onClosing,
                                     onOpenSearch = {

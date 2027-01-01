@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -19,14 +19,14 @@ import com.hanhanawa.walnxdo.ui.state.AppPreferences
 internal val LocalBack = compositionLocalOf<LegacyBack?> { null }
 
 internal class LegacyBack {
-    val owners = mutableStateMapOf<Any, (() -> Unit)?>()
+    val owners = mutableStateListOf<Pair<Any, (() -> Unit)?>>()
     val intercepted get() = owners.isNotEmpty()
     val allowSwipe get() = !AppPreferences.disableSwipeBack && !intercepted
 }
 
 internal fun Modifier.legacyBackGesture(owner: LegacyBack): Modifier {
     val full = fillMaxSize()
-    val action = owner.owners.values.singleOrNull() ?: return full
+    val action = owner.owners.lastOrNull()?.second ?: return full
     if (AppPreferences.disableSwipeBack) return full
     return full.pointerInput(action) {
         var distance = 0f
@@ -50,8 +50,8 @@ internal fun LegacyBackOwner(enabled: Boolean, action: (() -> Unit)? = null) {
     val current by rememberUpdatedState(action)
     DisposableEffect(owner, action != null) {
         val key = Any()
-        owner.owners[key] = action?.let { { current?.invoke() } }
-        onDispose { owner.owners.remove(key) }
+        owner.owners.add(key to action?.let { { current?.invoke() } })
+        onDispose { owner.owners.removeAll { it.first === key } }
     }
 }
 

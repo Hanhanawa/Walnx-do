@@ -13,7 +13,22 @@ internal class Navigator(private val stack: NavBackStack<NavKey>) {
         private set
 
     fun open(route: AppRoute) {
-        stack.add(route)
+        val current = top as? AppRoute
+        if (current != null && current.sameDestination(route)) return
+        if (route !in stack) {
+            stack.add(route)
+            return
+        }
+        val nextId = (stack.maxOfOrNull { (it as? AppRoute)?.routeInstance() ?: 0L } ?: 0L) + 1L
+        val unique = route.withRouteInstance(nextId)
+        if (unique != null) {
+            stack.add(unique)
+            return
+        }
+        val existing = stack.indexOf(route)
+        if (existing >= 0) {
+            while (stack.lastIndex > existing) stack.removeAt(stack.lastIndex)
+        }
     }
 
     fun back() {
@@ -21,7 +36,13 @@ internal class Navigator(private val stack: NavBackStack<NavKey>) {
     }
 
     fun replace(current: AppRoute, next: AppRoute) {
-        if (top == current) stack[stack.lastIndex] = next
+        if (top != current) return
+        val existing = stack.indexOf(next)
+        if (existing >= 0 && existing != stack.lastIndex) {
+            while (stack.lastIndex > existing) stack.removeAt(stack.lastIndex)
+            return
+        }
+        stack[stack.lastIndex] = next
     }
 
     fun openTopicPost(topicId: Long, postId: Long) {
